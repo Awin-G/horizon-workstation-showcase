@@ -1,6 +1,6 @@
 **Project:** `workstation_showcase` (new native mod)
 
-**File:** <RELEASE_URL>
+**File:** https://github.com/Awin-G/horizon-workstation-showcase/releases/download/v0.1.0/workstation_showcase-0.1.0.hmod
 
 New project entry `mods/workstation_showcase.toml` and icon `icons/workstation_showcase.png`.
 
@@ -25,8 +25,8 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
 
 ### Details
 
-- **Release asset:** `workstation_showcase-0.1.0.hmod`, <SIZE> bytes, SHA-256
-  `<SHA256>`, attached to tag `v0.1.0`: <RELEASE_URL>
+- **Release asset:** `workstation_showcase-0.1.0.hmod`, 95545 bytes, SHA-256
+  `6f7bc48a696e59c24da50369379b42dc4ac0f2cccad15ca872bbd10d16dd72e5`, attached to tag `v0.1.0`: https://github.com/Awin-G/horizon-workstation-showcase/releases/download/v0.1.0/workstation_showcase-0.1.0.hmod
 - **Format:** `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
   exact-build-only (the package contains 11 `[[native.mixin]]` patches and 2
   `[[native.module]]` injections; rebuilt for each Nightly).
@@ -35,7 +35,10 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
   passes and reports the package as exact-build-only, unsigned. Checker output:
 
   ```text
-  <CHECK_OUTPUT>
+    workstation_showcase 0.1.0 (native-mod, format native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c, for 26.3)
+    95545 bytes, SHA-256 6f7bc48a696e59c24da50369379b42dc4ac0f2cccad15ca872bbd10d16dd72e5, unsigned
+    native source: unsandboxed; not executed by the registry check. Compile and test against the exact pinned Horizon and Mixins revisions before review.
+  Nightly compatibility: exact-build-only ([[native.mixin]]). Pinned to Nightly build c666da0ce8ba97d5542e9d321d40f9df10455e29. Rebuild for each Nightly.
   ```
 
   Note for reviewers: the direct `cargo horizon-mod build` writes the `.hmod` and then
@@ -46,7 +49,7 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
   used for testing.
 - **Official launcher 0.2.110 (Nightly `c666da0`):** staged into an isolated official
   launcher home, validated and native-built by the launcher from the source package
-  (`native-c666da0-<WS_BUILD>`, `left_out: []`, the pinned Mixins revision recorded as
+  (`native-c666da0-584d578a6ef4`, `left_out: []`, the pinned Mixins revision recorded as
   `horizon_mixins`, 12 mixin patches applied / `libhorizon_patch.so` present), and run
   in a test world. Official-build evidence in `screenshots/`: the crafting table keeping
   its 3×3 grid across close/reopen (`06`), the three stations displayed in the world
@@ -55,9 +58,11 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
   tooltip (`08`) and bookshelves (`13`), and a broken station dropping its kept items
   (`12`). The third-round rendering close-ups (`02`–`05`) and the empty-after-break
   view (`10`) are from the local development build (Horizon `7da7e25c`) — same source,
-  one SDK generation earlier. The repository was not public yet, so the launcher used
-  its staged-source path; `Add from GitHub` is the same path once the repository and
-  release are public.
+  one SDK generation earlier. The capture used the launcher's staged-source path; after
+  the release was published, `mods add-github
+  https://github.com/Awin-G/horizon-workstation-showcase` with launcher 0.2.110 installed
+  the release asset (SHA-256 matched) and `native-build` produced
+  `native-c666da0-a59df28c79de` (`left_out: []`, route prebuilt).
 - **Why 0.2.110 and not 0.2.111:** the current official launcher 0.2.111 cannot
   native-build mods that contain mixins yet
   ([horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626):
@@ -83,7 +88,7 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
 - **Client and server:** `side = "both"`. The chunk attachment holds the kept items and
   is synced to clients that see the chunk; the rendering and menu hooks run on the
   client; the anvil rules are hooks on both sides. LAN play was not tested; LAN guests and
-dedicated servers skip the anvil bonus rules (see below).
+  dedicated servers skip the anvil bonus rules (see below).
 - **CI:** `.github/workflows/ci.yml` runs fmt, clippy, tests, the official build
   (accepting only the known mixin-packaging error above and requiring the `.hmod` to
   exist) and `cargo horizon-mod check` on the package.
