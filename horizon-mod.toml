@@ -1,0 +1,177 @@
+# workstation_showcase: Workstation Showcase ("工作站陈列").
+# Merged behavior of Visual Workbench + Easy Magic + Easy Anvils on the vanilla
+# blocks themselves (no custom block or item):
+# - a vanilla crafting table keeps its 3x3 grid, an anvil keeps its two inputs,
+#   an enchanting table keeps its item and lapis, when the screen closes;
+# - opening the block again restores them and recomputes the result/offers;
+# - the kept items are rendered on top of the block in the world;
+# - when the block is broken or replaced, the kept items drop at its position;
+# - data lives in a per-chunk level attachment (saved with the chunk, synced to
+#   clients seeing that chunk).
+id = "workstation_showcase"
+name = "Workstation Showcase"
+version = "0.1.0"
+description = "Keeps items in the vanilla crafting table, anvil and enchanting table: close the screen and they stay in the block; reopen and they return; they are displayed on the block, drop when it breaks, and survive a reload. Adds the Easy Magic re-roll and lenient/chiseled bookshelves and the Easy Anvils cost, rename and repair rules."
+authors = ["Awin-G", "Fuzs", "lavoide"]
+license = "MPL-2.0"
+license_url = "https://www.mozilla.org/en-US/MPL/2.0/"
+credits = "Behaviour modelled on Visual Workbench, Easy Magic and Easy Anvils by Fuzs (MPL-2.0). The enchanting-table client code, the re-roll button, the lenient/chiseled bookshelf rules and their mixins are adapted from lavoide's Easy Magic 0.4.2 Horizon port (MPL-2.0); the remaining code was written for this project."
+homepage = "https://github.com/Awin-G/horizon-workstation-showcase"
+issues = "https://github.com/Awin-G/horizon-workstation-showcase/issues"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
+
+# All logic: attachment + keep/restore/watch + world rendering.
+[[native.module]]
+id = "workshow"
+file = "crates/horizon-client/src/game/network/lan_stations.rs"
+name = "workshow"
+source = "src/server.rs"
+
+# Easy Magic bonus on the client: the re-roll button on the enchanting screen
+# and the lenient / chiseled bookshelf enchanting power.
+[[native.module]]
+id = "magic_client"
+file = "crates/horizon-client/src/game/blocks/stations.rs"
+name = "magic_client"
+source = "src/client.rs"
+
+# Crafting table: keep the grid on close, put it back on open.
+[[native.mixin]]
+id = "craft_keep"
+kind = "HEAD"
+target = "horizon_client::game::lan_crafting::Game<'_>::lan_crafting_removed"
+helper = "src/mixins/craft_keep.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "conn", ty = "u32", value = "conn" },
+  { name = "window", ty = "Option<i32>", value = "window" },
+]
+
+[[native.mixin]]
+id = "craft_open"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::lan_crafting::Game<'_>::lan_open_crafting"
+helper = "src/mixins/craft_open.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "conn", ty = "u32", value = "conn" },
+  { name = "pos", ty = "[i32; 3]", value = "pos" },
+]
+
+# Enchanting table and anvil: keep on close, restore when the station first opens.
+[[native.mixin]]
+id = "station_keep"
+kind = "HEAD"
+target = "horizon_client::game::lan_stations::Game<'_>::lan_station_closed"
+helper = "src/mixins/station_keep.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "conn", ty = "u32", value = "conn" },
+  { name = "window", ty = "Option<i32>", value = "window" },
+]
+
+[[native.mixin]]
+id = "station_restore"
+kind = "HEAD"
+target = "horizon_client::game::lan_stations::Game<'_>::lan_send_station_as"
+helper = "src/mixins/station_restore.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "conn", ty = "u32", value = "conn" },
+]
+
+# A kept block that is gone (broken, replaced, exploded) drops its contents.
+[[native.mixin]]
+id = "watch"
+kind = "HEAD"
+target = "horizon_client::game::lan_actions::pickups::Game<'_>::guest_pickups"
+helper = "src/mixins/watch.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Render the kept items on top of their blocks, before the text displays.
+[[native.mixin]]
+id = "render"
+kind = "HEAD"
+target = "horizon_client::game::text_displays::Game<'_>::block_item_display_geometry"
+helper = "src/mixins/render.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "camera", ty = "glam::DVec3", value = "camera" },
+  { name = "partial", ty = "f64", value = "partial" },
+  { name = "out", ty = "&mut Vec<horizon_client::mesher::Vertex>", value = "out" },
+]
+
+# Enchanting screen: the station as always, then the re-roll button drawn at
+# the screen's left + (14, 16), 38x27 (ModEnchantmentScreen.renderRerollButton).
+[[native.mixin]]
+id = "magic_draw"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::stations::draw::Game<'_>::draw_station"
+helper = "src/mixins/magic_draw.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut HudBatch", value = "&mut *batch" },
+]
+
+# A left click on the re-roll button sends menu button 4 and is consumed; other
+# clicks stay with the original station_click.
+[[native.mixin]]
+id = "magic_click"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::stations::Game<'_>::station_click"
+helper = "src/mixins/magic_click.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "right", ty = "bool", value = "right" },
+]
+
+# Lenient bookshelves: a shelf two blocks out counts unless the block half way
+# is a full block (torches, carpets, slabs don't block it).
+[[native.mixin]]
+id = "magic_power"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::bookshelves::Game<'_>::count_bookshelves"
+helper = "src/mixins/magic_power.rs"
+bindings = [
+  { name = "game", ty = "&Game<'_>", value = "&*self" },
+  { name = "pos", ty = "[i32; 3]", value = "pos" },
+]
+
+# Enchanting table menu button 4 is the re-roll (1 lapis + 5 experience, free
+# in creative; a new seed and new offers).
+[[native.mixin]]
+id = "magic_reroll"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::lan_stations::Game<'_>::lan_station_button"
+helper = "src/mixins/magic_reroll.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "conn", ty = "u32", value = "conn" },
+  { name = "window", ty = "i32", value = "window" },
+  { name = "id", ty = "i32", value = "id" },
+]
+
+# Chiseled bookshelves facing the table add a third of their books to the
+# power, whichever HEAD made the count (the lenient ring above).
+[[native.mixin]]
+id = "magic_chiseled"
+kind = "RETURN"
+target = "horizon_client::game::bookshelves::Game<'_>::count_bookshelves"
+helper = "src/mixins/magic_chiseled.rs"
+bindings = [
+  { name = "value", ty = "i32", value = "$value" },
+  { name = "game", ty = "&Game<'_>", value = "&*self" },
+  { name = "pos", ty = "[i32; 3]", value = "pos" },
+]

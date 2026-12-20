@@ -1,0 +1,5 @@
+# Build outputs and locally fetched SDK (fetched by `cargo horizon-mod`)
+/target/
+/.horizon/
+# Development evidence: not part of the published repository
+/review/

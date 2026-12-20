@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Install cargo-horizon-mod for the pinned Horizon commit
+        run: |
+          REV="$(python3 -c 'import tomllib; print(tomllib.load(open("horizon-mod.toml", "rb"))["native"]["horizon"])')"
+          cargo install --locked --git https://github.com/horizon-rust/horizon --rev "$REV" cargo-horizon-mod
+
+      - name: Build the .hmod package (known direct-build error for mixin packages)
+        shell: bash
+        run: |
+          set +e
+          cargo horizon-mod build > build.log 2>&1
+          code=$?
+          set -e
+          cat build.log
+          KNOWN='uses game-modifying native features ([[native.mixin]]) which are not yet supported by direct `cargo horizon-mod build`'
+          if [ "$code" -ne 0 ] && ! grep -qF "$KNOWN" build.log; then
+            echo "::error::cargo horizon-mod build failed for a reason other than the known mixin-packaging message"
+            exit "$code"
+          fi
+          test -f target/horizon-mod/workstation_showcase.hmod
+          echo "hmod written (build exit code: $code)"
+          unzip -l target/horizon-mod/workstation_showcase.hmod | tee package-files.txt
+          if grep -q 'enchant_data.rs' package-files.txt; then
+            echo "::error::the package still contains the static enchantment table (enchant_data.rs)"
+            exit 1
+          fi
+
+      - name: Check the .hmod package
+        run: cargo horizon-mod check target/horizon-mod/workstation_showcase.hmod
+
+      - name: Format, clippy and unit tests
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
