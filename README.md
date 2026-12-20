@@ -334,7 +334,7 @@ this mod is an add-on for it.
 - **Official launcher 0.2.110 (Nightly `c666da0`).** Staged into an isolated official
   launcher home, validated and native-built by the launcher (a `native-c666da0-...`
   version; the build recorded the pinned Mixins revision as its `horizon_mixins`,
-  `left_out: []`, and the 12 mixin patches applied), and run in a test world. The
+  `left_out: []`, and 11 mixins patching 10 functions applied), and run in a test world. The
   official-build captures in `screenshots/` show the crafting table kept and restored
   across close/reopen (`06`), the three stations displayed in the world (`14`), the anvil
   cost rule at 22 levels (`09`) and back to vanilla 66 with the rules disabled (`11`), the

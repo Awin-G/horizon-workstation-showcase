@@ -73,8 +73,8 @@ Anvils rules and the Easy Magic re-roll/bookshelf extras merged in.
   `registry/mods/workstation_showcase.toml.txt`.
 - **Official launcher 0.2.110, Nightly `c666da0`.** Staged into an isolated official
   launcher home, validated and native-built by the launcher (a `native-c666da0-...`
-  version with the pinned Mixins revision recorded as `horizon_mixins`, the 12 mixin
-  patches applied and `left_out: []`), and run in a test world. The official-build
+  version with the pinned Mixins revision recorded as `horizon_mixins`, 11 mixins patching 10 functions
+  applied and `left_out: []`), and run in a test world. The official-build
   evidence covers the crafting table keeping its grid across close/reopen, the three
   stations displayed in the world, the anvil cost rule at 22 levels and back to 66 with
   the rules disabled, a rename, the enchanting screen with the re-roll button and its
