@@ -108,7 +108,12 @@ not changed or re-issued.
   follows the server's registry). The snapshot itself is rebuilt on the tags notice.
 - **Not tested in game:** LAN guests and dedicated servers (the eligibility/ticket,
   prediction and anvil-wear gates are covered by code paths and unit-tested pure helpers
-  only), and multi-dimension LAN guests. The 0.1.0 QA covered singleplayer keep/restore/drop,
+  only), and multi-dimension LAN guests.
+- **Pre-existing rename-box issue (not fixed in 0.2.0):** an item whose custom name
+  already contains literal `§` formatting codes can have that name rewritten when it is
+  put back into the anvil with the rename box's prefilled text (for example
+  `钻石剑Foo§a` → `钻石剑Fooa`). The rename path is unchanged from 0.1.0; it is recorded
+  for a later fix. The 0.1.0 QA covered singleplayer keep/restore/drop,
   cross-dimension isolation, `damaged_anvil` result taking and chunk unload/reload.
 - The general limits from 0.1.0 still apply (no Easy Magic settings in this mod, no
   hopper/comparator integration, no full enchantment hint list, no item model animation,
