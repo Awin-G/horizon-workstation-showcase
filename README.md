@@ -403,10 +403,10 @@ this mod is an add-on for it.
   direct-builder message for `[[native.mixin]]` packages after writing the package.
   `cargo horizon-mod check` reports
   `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
-  exact-build-only. The package carries 15 mixins, 3 modules and the updated README and
-  CHANGELOG. Its release asset size and SHA-256 are recorded on the release page and in
-  the registry entry when published (this README is inside the package, so the hash
-  cannot be written into it).
+  exact-build-only. The package carries 15 mixins, 3 modules and the updated README
+  (the CHANGELOG lives in the repository and is not embedded in the package). Its release
+  asset size and SHA-256 are recorded on the release page and in the registry entry when
+  published (this README is inside the package, so the hash cannot be written into it).
 - **Official launcher 0.2.110, Nightly `c666da0` (isolated home).** `native-build`
   a `native-c666da0-…` version (`route: prebuilt`, `left_out: []`,
   `horizon_mixins: 4b21053b491513f3991272cca1898e39889de06c`, mod
@@ -422,9 +422,11 @@ this mod is an add-on for it.
     it. The earlier build of this same code path also covered keep/restore and drop
     before the anvil's first rewrite; the final 0.2.0 package re-checked rendering.
   - *`menu.info.bookcases`*: with 2 bookshelves around the table and a facing chiseled
-    bookshelf holding 6 books, `menu.info.bookcases` reads **4** (2 ring + 2 chiseled)
-    while the offers stay `[2, 7, 8]`; an earlier run of the same fix read 0 shelves → 0
-    and 2 shelves → 2. The field's unit is the shelf power used for offers.
+    bookshelf holding 6 books, `menu.info.bookcases` reads **4** (2 ring + 2 chiseled);
+    0 shelves read 0 and 2 shelves read 2. The field is the shelf power used for offers;
+    the offers and clues still come from the server and change with the shelves as usual
+    (in the QA run, 0 / 2 / 4 shelf power gave `[2, 5, 7]` / `[3, 7, 9]` / `[3, 7, 12]`
+    for that item and seed), and reopening the same layout keeps them.
   - *Anvil rules regression*: sword `[sharpness 5, repair_cost=63]` + book
     `[unbreaking 3]` still gives cost **22** and the merged sword at 0.2.0.
   - *Free-rename refund*: a plain diamond sword renamed `&aExcalibur` shows cost 1 in
