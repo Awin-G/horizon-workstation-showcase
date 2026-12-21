@@ -374,8 +374,10 @@ this mod is an add-on for it.
   and `renaming_supports_formatting` on, valid legacy `§x` codes in the rename text are
   sent as `&x` and converted back, so a `§`-formatted custom name is kept when the item
   is put back in the anvil unchanged, with a right input, edited further, or cleared.
-  An unchanged re-place counts as a free rename (cost 1 level, refunded on take) and is
-  risk-free; clearing or a real `&` rename behaves as before. Outside that path — rules
+  A `§`-formatted name re-placed unchanged on the owner path is treated as rename-only
+  (and risk-free) only when a result exists (for example with a right input or edited
+  text); placing a single item unchanged produces no result slot and the input keeps its
+  original name. Clearing or a real `&` rename behaves as before. Outside that path — rules
   off, `renaming_supports_formatting = false`, a LAN guest or a dedicated server — the
   packet is left to Horizon's vanilla rename filter, which strips literal `§` (so
   `钻石剑Foo§a` can still become `钻石剑Fooa` there; that engine behaviour cannot be
@@ -436,9 +438,9 @@ this mod is an add-on for it.
   `cargo horizon-mod check` reports
   `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
   exact-build-only. The package carries **17 mixins, 3 modules** and the updated README
-  and CHANGELOG. Its release asset size and SHA-256 are recorded on the release page and
-  in the registry entry when published (this README is inside the package, so the hash
-  cannot be written into it).
+  (the CHANGELOG lives in the repository and is not embedded in the package). Its release
+  asset size and SHA-256 are recorded on the release page and in the registry entry when
+  published (this README is inside the package, so the hash cannot be written into it).
 - **Official launcher 0.2.110, Nightly `c666da0` (isolated home).** `native-build`
   selected a `native-c666da0-…` version (`route: prebuilt`, `left_out: []`,
   `horizon_mixins: 4b21053b491513f3991272cca1898e39889de06c`, mod

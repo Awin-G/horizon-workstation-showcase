@@ -71,8 +71,10 @@ The 0.1.0 and 0.2.0 release assets and notes are unchanged and are not re-issued
   iron-block repair, old-`dim` saves and LAN/dedicated paths were not re-run in 0.3.0
   (unchanged code; R6 QA covered them; clear-name control-socket input was unreliable
   this session).
-- A `§`-formatted name re-placed unchanged on the owner path counts as a free rename
-  (1 level shown, refunded on take, net 0) rather than producing no result.
+- A `§`-formatted name re-placed unchanged on the owner path participates in the
+  free-rename pricing only when a result exists (for example a right input or edited
+  text); placing a single item unchanged produces no result slot and the input keeps its
+  original name.
 - The singleplayer `/reload` `supported_items` limit (Horizon client API) and the
   `menu.info.bookcases` LAN-guest local-count note from 0.2.0 remain.
 - Portable stations, LAN guests and dedicated servers were still not exercised in game.
