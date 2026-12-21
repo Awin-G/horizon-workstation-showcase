@@ -100,6 +100,13 @@ available in config:
 - **`&` formatting codes** in a renamed item become `§` codes (`renaming_supports_formatting`).
 - **Iron-block anvil repair:** right-clicking a damaged or chipped anvil with an iron
   block repairs it one stage and consumes one iron block (`anvil_repairing`).
+- **Anvil wear:** a survival take wears the anvil by one stage (and a damaged anvil
+  breaks) with a configurable chance, `anvil_break_chance = 0.05` instead of vanilla's
+  0.12. A rename-only take (no right input) never wears the anvil while
+  `risk_free_anvil_renaming = true`; renaming together with a repair or enchantment
+  still wears it. Creative takes never wear the anvil. The rules run on the server side
+  of the take (singleplayer's integrated server and the LAN/dedicated server path);
+  `anvil_rules_enabled = false` keeps vanilla wear.
 - **Configuration hot-reload:** settings are re-read about once a second, so rules can be
   switched off and on without restarting. `anvil_rules_enabled = false` makes every anvil
   hook a no-op and returns the anvil to vanilla behaviour.
@@ -186,7 +193,7 @@ enchantment levels. The Easy Magic part has no settings.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `anvil_rules_enabled` | `true` | Master switch for the Easy Anvils rules. `false` makes every anvil hook a no-op and the anvil behaves as vanilla; still hot-reloaded. |
+| `anvil_rules_enabled` | `true` | Master switch for the Easy Anvils rules. `false` makes every anvil hook a no-op, restores vanilla anvil wear (0.12, including renames) and leaves the anvil vanilla; still hot-reloaded. |
 | `prior_work_penalty` | `"limited"` | How working an item before changes later costs: `"limited"` (grows, capped per step), `"vanilla"` (doubles), `"none"`. |
 | `maximum_prior_work_penalty_increase` | `4` | Largest increase of the prior-work penalty per operation under `"limited"`. |
 | `rename_and_repair_costs` | `"fixed"` | How renames/repairs pay prior-work penalty: `"fixed"` (ignore it), `"limited"` (cap just below the limit), `"vanilla"`. |
@@ -200,8 +207,8 @@ enchantment levels. The Easy Magic part has no settings.
 | `repair_with_other_item_cost` | `2` | Cost for combining two items of the same kind for repair. |
 | `repair_with_other_item_bonus_durability` | `0.12` | Bonus durability fraction when combining two items. |
 | `anvil_repairing` | `true` | Right-click a damaged/chipped anvil with an iron block to repair one stage. |
-| `anvil_break_chance` | `0.05` | **Not applied yet** (changing the anvil wear roll needs a native mixin). Kept for forward compatibility. |
-| `risk_free_anvil_renaming` | `true` | **Not applied yet** (needs a native mixin). Kept for forward compatibility. |
+| `anvil_break_chance` | `0.05` | Chance (0.0–1.0) that a survival anvil take wears the anvil a stage, or breaks a damaged one. Vanilla is 0.12; 0.0 never wears. `anvil_rules_enabled = false` keeps vanilla. |
+| `risk_free_anvil_renaming` | `true` | A rename-only take (no right input, custom name changed or cleared) never wears the anvil. Renaming with a repair/enchantment still wears it. |
 | `renaming_supports_formatting` | `true` | `&` formatting codes in renamed items become `§` codes. |
 
 ## Compatibility
@@ -274,9 +281,6 @@ this mod is an add-on for it.
 
 ## Limitations
 
-- **Not applied yet:** `anvil_break_chance` and `risk_free_anvil_renaming` have no
-  effect (changing the anvil's wear roll or making renames risk-free needs a native
-  mixin that was not written). The keys are accepted for forward compatibility.
 - **The anvil bonus rules run for the integrated server's owner only** (singleplayer,
   and by the same owner check a LAN host; LAN play was not tested). They rely on the
   enchantment registry facts read through the client host API (`host.enchantments()`,
@@ -297,8 +301,12 @@ this mod is an add-on for it.
   offers.
 - **Free rename edge:** a free rename shows cost 1 level and is refunded after the
   operation, so at 0 levels the anvil cannot take the result (net cost is still 0 levels).
-- **Anvil wear:** because `anvil_break_chance` and `risk_free_anvil_renaming` do not
-  apply, anvil wear follows vanilla, including renames.
+- **Anvil wear scope:** the configured break chance and risk-free renames run on the
+  server side of the take (singleplayer's integrated server and the same LAN/dedicated
+  server path; tested in singleplayer, LAN guests and dedicated servers were not run).
+  "Rename-only" means no right input and a changed or cleared custom name; a rename done
+  together with a repair or enchantment still uses `anvil_break_chance`. A remote
+  client's own wear prediction is not changed (the server's block update corrects it).
 - **Old saves and old entries:** entries written before the `dim` field was added are
   not rendered in the world (keeping, restoring and dropping still work); entries without
   a `result` field are fine. The mod uses its own attachment and does not read or migrate

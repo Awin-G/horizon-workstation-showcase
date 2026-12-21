@@ -7,24 +7,13 @@
 // hook receives, so editing the file while a world is open is picked up the
 // next time the game reads it.
 use super::Game;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const MOD_ID: &str = "workstation_showcase";
 
 /// Whether the local combine about to take its result is a rename-only
 /// operation; read and cleared by the wear override.
 static RENAME_ONLY: AtomicBool = AtomicBool::new(false);
-
-/// The break chance handed from the wear HEAD to the `0.12` literal modifier.
-static CHANCE: AtomicU32 = AtomicU32::new(0.05f32.to_bits());
-
-pub(crate) fn set_chance(chance: f32) {
-    CHANCE.store(chance.to_bits(), Ordering::Relaxed);
-}
-
-pub(crate) fn chance() -> f32 {
-    f32::from_bits(CHANCE.load(Ordering::Relaxed))
-}
 
 pub(crate) fn note_rename_only(only: bool) {
     RENAME_ONLY.store(only, Ordering::Relaxed);

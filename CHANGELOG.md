@@ -4,6 +4,17 @@ All notable changes to **Workstation Showcase** (`workstation_showcase`) are rec
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow the mod's own `0.x` numbering.
 
+## 0.2.0 — in development
+
+### Added
+
+- **Anvil wear settings now apply:** `anvil_break_chance` (default 0.05 instead of
+  vanilla's 0.12) and `risk_free_anvil_renaming` (rename-only takes never wear the
+  anvil). The server-side take of the singleplayer integrated server and the LAN /
+  dedicated server path use the configured chance; `anvil_rules_enabled = false` keeps
+  vanilla wear (0.12, including renames). Creative takes never wear the anvil. The two
+  config keys were accepted but had no effect since 0.1.0.
+
 ## 0.1.0 — 2026-12-21
 
 First public release: an MPL-2.0 native mod for Horizon 26.3 that keeps and displays the

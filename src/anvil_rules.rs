@@ -86,10 +86,12 @@ repair_with_other_item_cost = 2
 repair_with_other_item_bonus_durability = 0.12
 # Allow repairing a damaged/chipped anvil with an iron block (one stage per block).
 anvil_repairing = true
-# Nominal anvil break chance. Not applied yet: changing Horizon's wear roll
-# needs a native mixin (see README); the value is kept for forward compatibility.
+# Chance (0.0-1.0) that a survival anvil take wears the anvil a stage (or breaks
+# a damaged one). Vanilla is 0.12; 0.0 never wears. `anvil_rules_enabled = false`
+# keeps vanilla.
 anvil_break_chance = 0.05
-# Renaming only never wears the anvil. Not applied yet (needs a native mixin).
+# A rename-only take (no right input) never wears the anvil. Renaming together
+# with a repair or enchantment still wears it as usual.
 risk_free_anvil_renaming = true
 # `&` formatting codes in renamed items become `§` codes.
 renaming_supports_formatting = true
