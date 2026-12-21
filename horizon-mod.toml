@@ -42,6 +42,54 @@ file = "crates/horizon-client/src/game/blocks/stations.rs"
 name = "magic_client"
 source = "src/client.rs"
 
+# The anvil wear override reads the loaded server config (hot-reloaded by the
+# game) from the native config store through this module.
+[[native.module]]
+id = "ws_config"
+file = "crates/horizon-client/src/game/modding/native_configs.rs"
+name = "ws_config"
+source = "src/wear_config.rs"
+
+# Note a rename-only local combine before its result is taken, so the wear
+# override can honour risk_free_anvil_renaming.
+[[native.mixin]]
+id = "anvil_note"
+kind = "HEAD"
+target = "horizon_client::game::stations::Game<'_>::combiner_session_end"
+helper = "src/mixins/anvil_note.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "menu", ty = "&horizon_client::menu::Menu", value = "menu" },
+  { name = "predicting", ty = "bool", value = "predicting" },
+]
+
+# Anvil wear: anvil_break_chance (0.05, not 0.12) and risk-free renames.
+[[native.mixin]]
+id = "anvil_used_head"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::stations::Game<'_>::anvil_used"
+helper = "src/mixins/anvil_used_head.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "pos", ty = "[i32; 3]", value = "pos" },
+  { name = "creative", ty = "bool", value = "creative" },
+]
+
+# The 12% wear roll in anvil_used uses the configured chance. The HEAD above
+# sets it right before this body runs.
+[[native.mixin]]
+id = "anvil_chance"
+kind = "MODIFY_CONSTANT"
+target = "horizon_client::game::stations::Game<'_>::anvil_used"
+helper = "src/mixins/anvil_chance.rs"
+selector = "0.12"
+require = 1
+ordinal = 0
+bindings = [
+  { name = "value", ty = "f32", value = "$value" },
+]
+
 # Crafting table: keep the grid on close, put it back on open.
 [[native.mixin]]
 id = "craft_keep"
