@@ -79,19 +79,22 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
   `uses game-modifying native features ([[native.mixin]]) which are not yet supported by direct cargo horizon-mod build`
   error for a mixin package. The package written is complete; the mixins are compiled by
   the **launcher's native build**, which is the route used for testing.
-- **Official launcher 0.2.110 (Nightly `c666da0`):** the 0.2.0 package was installed
-  into an isolated official launcher home and built by the launcher from the source
-  package (`native-c666da0-c803ccee828e`, `left_out: []`, the pinned Mixins revision
-  recorded as `horizon_mixins`; `Function replacement: 14 functions patched by 15
-  mixins`), then run in test worlds. The release asset is byte-identical to the built
-  package. An independent QA pass verified: wear A–F; P1-1 exact refunds (a–e, including
+- **Official launcher 0.2.110 (Nightly `c666da0`):** the 0.2.0 code package (110,172 B at
+  `8cce1b7`) was installed into an isolated official launcher home and built by the
+  launcher from the source package (`native-c666da0-c803ccee828e`, `left_out: []`, the
+  pinned Mixins revision recorded as `horizon_mixins`; `Function replacement: 14 functions
+  patched by 15 mixins`), then run in test worlds. The release asset is the build of
+  `447548a` (110,247 B, SHA-256 `e2158b1e…`): it differs from the native-built package
+  only in the embedded README (the docs-only commits `61b5f64`/`447548a`; code and tests
+  unchanged); it was checked locally with `cargo horizon-mod build`/`check`, and the
+  downloaded release asset's SHA-256 matched. An independent QA pass verified: wear A–F;
+  P1-1 exact refunds (a–e, including
   `free_renames = "never"` and cost-1 merges not refunded); P1-2 survival/creative/empty
   hand/non-anvil; old-save entries without `dim` (render, restore, close/reopen, break
   drop, cross-dimension isolation); `menu.info.bookcases` 0/2/4 and unchanged offers on
   reopen; re-roll; keep/restore/drop on all three stations; anvil cost 22;
   `anvil_rules_enabled = false` cost 66/39; plus round-3/0.1.0 regression checks.
-  The release asset was downloaded and its SHA-256 matched; `add-github` was not re-run
-  for 0.2.0.
+  `add-github` was not re-run for 0.2.0.
 - **0.2.110 and not 0.2.111:** the current official launcher 0.2.111 cannot
   native-build mods that contain mixins yet
   ([horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626):
@@ -194,12 +197,12 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
 - **Enchanting level deduction is vanilla** (`button + 1` levels and lapis), not a
   defect of this mod.
 
-### Status update (2026-12-21T16:25Z)
+### Status update (2026-12-21T16:48Z)
 
 0.2.0 is published: `main` moved to `447548a`, tag and release `v0.2.0` carry
 `workstation_showcase-0.2.0.hmod` (110,247 bytes, SHA-256 `e2158b1e…`). This PR body and
 the entry `mods/workstation_showcase.toml` now describe 0.2.0. Editing the body triggers
-the `stage` workflow; the `staging` release has room (about 621/900 files), so the new
+the `stage` workflow; the `staging` release has room (about 623/900 files), so the new
 asset should be staged automatically. `check` must be approved by a maintainer after
 `stage` succeeds; its "Download its files" step reads the package from the project's
 release (`<id>-<version>`, i.e. the registry's own release after publishing) or from
