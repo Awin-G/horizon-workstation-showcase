@@ -22,6 +22,9 @@ jobs:
           REV="$(python3 -c 'import tomllib; print(tomllib.load(open("horizon-mod.toml", "rb"))["native"]["horizon"])')"
           cargo install --locked --git https://github.com/horizon-rust/horizon --rev "$REV" cargo-horizon-mod
 
+      - name: Fetch the pinned SDK and check the project
+        run: cargo horizon-mod check
+
       - name: Build the .hmod package (known direct-build error for mixin packages)
         shell: bash
         run: |
