@@ -40,6 +40,14 @@ impl Hooks for Mod {
         anvil_rules::config_reloading(host, event)
     }
 
+    fn config_unloading(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::ConfigUnloadingEvent<'_>,
+    ) {
+        anvil_rules::config_unloading(host, event)
+    }
+
     fn client_setup(
         &self,
         host: &mut dyn mod_api::ClientHost,
@@ -54,6 +62,14 @@ impl Hooks for Mod {
         event: &mut mod_api::ClientTickPreEvent,
     ) {
         anvil_rules::client_tick_pre(host, event)
+    }
+
+    fn client_player_logging_out(
+        &self,
+        _host: &mut dyn mod_api::ClientHost,
+        _event: &mut mod_api::ClientPlayerLoggingOutEvent,
+    ) {
+        anvil_rules::client_logged_out()
     }
 
     fn tags_updated(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::TagsUpdatedEvent) {

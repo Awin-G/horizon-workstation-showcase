@@ -116,7 +116,7 @@ enum FreeRenames {
     NameTagsOnly,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Settings {
     enabled: bool,
     prior_work_penalty: PriorWork,
@@ -159,6 +159,101 @@ static CONFIG: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 
 fn settings() -> Settings {
     CONFIG.lock().map(|c| *c).unwrap_or(Settings::DEFAULT)
+}
+
+/// What an `anvil_update` priced at 1 level only because `model.cost == 0`
+/// (a free rename) and therefore has to give that level back after the craft.
+/// The ticket names the exact player, block, inputs and output, so a vanilla
+/// rename on a LAN guest or dedicated server (where the bonus did not run)
+/// can never be refunded and a later unrelated craft cannot consume it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FreeRenameTicket {
+    player: u128,
+    pos: [i32; 3],
+    left: Option<String>,
+    right: Option<String>,
+    output: String,
+}
+
+/// Pending refunds, one per `(player, block)`: an integrated host and a
+/// second player with an open anvil at the same time each keep their own
+/// ticket instead of overwriting one another. Only the integrated server's
+/// owner is eligible today, but keying by both costs nothing and stays
+/// correct should that gate widen. The list is tiny (one entry per open
+/// anvil whose last server-side result was a free rename).
+static FREE_RENAME_TICKETS: Mutex<Vec<FreeRenameTicket>> = Mutex::new(Vec::new());
+
+/// The level cost the menu sees and whether that level is a free-rename
+/// refund due after the craft. Horizon refuses a result whose XP cost is 0,
+/// so a 0-cost model is priced at 1; only an actual rename-only model (the
+/// `free_rename` bit, i.e. no enchant/repair operation) is refunded.
+fn price_free_rename(model_cost: i32, has_output: bool, free_rename: bool) -> (i32, bool) {
+    if has_output && model_cost == 0 {
+        (1, free_rename)
+    } else {
+        (model_cost, false)
+    }
+}
+
+fn stack_snbt(host: &dyn Host, stack: &ItemStack) -> Option<String> {
+    host.item_to_snbt(stack)
+}
+
+fn option_stack_snbt(host: &dyn Host, stack: Option<&ItemStack>) -> Option<Option<String>> {
+    match stack {
+        None => Some(None),
+        Some(stack) => stack_snbt(host, stack).map(Some),
+    }
+}
+
+fn free_rename_ticket(
+    host: &dyn Host,
+    player: u128,
+    pos: [i32; 3],
+    left: Option<&ItemStack>,
+    right: Option<&ItemStack>,
+    output: &ItemStack,
+) -> Option<FreeRenameTicket> {
+    Some(FreeRenameTicket {
+        player,
+        pos,
+        left: option_stack_snbt(host, left)?,
+        right: option_stack_snbt(host, right)?,
+        output: stack_snbt(host, output)?,
+    })
+}
+
+fn record_free_rename(ticket: FreeRenameTicket) {
+    if let Ok(mut tickets) = FREE_RENAME_TICKETS.lock() {
+        tickets.retain(|t| (t.player, t.pos) != (ticket.player, ticket.pos));
+        tickets.push(ticket);
+    }
+}
+
+fn clear_free_rename_at(player: u128, pos: [i32; 3]) {
+    if let Ok(mut tickets) = FREE_RENAME_TICKETS.lock() {
+        tickets.retain(|t| (t.player, t.pos) != (player, pos));
+    }
+}
+
+fn clear_free_rename() {
+    if let Ok(mut tickets) = FREE_RENAME_TICKETS.lock() {
+        tickets.clear();
+    }
+}
+
+/// Claim the refund only when the ticket is exactly this craft and still
+/// pending; a mismatch leaves the stored ticket alone (it will be replaced
+/// by the next `anvil_update`).
+fn take_matching_free_rename(ticket: &FreeRenameTicket) -> bool {
+    let Ok(mut tickets) = FREE_RENAME_TICKETS.lock() else {
+        return false;
+    };
+    let Some(index) = tickets.iter().position(|t| t == ticket) else {
+        return false;
+    };
+    tickets.remove(index);
+    true
 }
 
 fn strip_comment(line: &str) -> &str {
@@ -565,9 +660,28 @@ static RUNTIME_ENCHANTS: Mutex<Option<Arc<RuntimeEnchantments>>> = Mutex::new(No
 /// Whether the client's server is the single player window's own
 /// (`TagsUpdateCause::ClientPacketReceived { integrated_server }`).
 static INTEGRATED_SERVER: AtomicBool = AtomicBool::new(false);
+/// Whether the client received updated tags/data since the snapshot was built.
+/// The `(id, max_level, anvil_cost)` signature cannot see a changed
+/// `supported_items` set, so `tags_updated` marks the snapshot stale and the
+/// next `client_tick_pre` rebuilds it even when the signature is unchanged.
+static SNAPSHOT_DIRTY: AtomicBool = AtomicBool::new(false);
+
+fn mark_snapshot_dirty() {
+    SNAPSHOT_DIRTY.store(true, Ordering::Release);
+}
+
+fn take_snapshot_dirty() -> bool {
+    SNAPSHOT_DIRTY.swap(false, Ordering::AcqRel)
+}
 
 fn runtime_enchantments() -> Option<Arc<RuntimeEnchantments>> {
     RUNTIME_ENCHANTS.lock().ok().and_then(|slot| slot.clone())
+}
+
+fn clear_runtime_enchantments() {
+    if let Ok(mut slot) = RUNTIME_ENCHANTS.lock() {
+        *slot = None;
+    }
 }
 
 fn runtime_signature(infos: &[EnchantmentInfo]) -> Vec<(String, u32, u32)> {
@@ -640,23 +754,38 @@ pub(crate) fn client_setup(host: &mut dyn ClientHost, _: &mut ClientSetupEvent) 
 }
 
 /// `client_tick_pre`: rebuild when the enchantment registry changed (a data
-/// pack reload, or joining a server with other enchantments). One
-/// `enchantments()` read per tick; the item cross-product only on a change.
+/// pack reload, or joining a server with other enchantments), or when
+/// `tags_updated` marked the snapshot stale (a `/reload` or server data sync
+/// can change `supported_items` without changing the signature). One
+/// `enchantments()` read and one atomic load per tick; the item cross-product
+/// only on a change.
 pub(crate) fn client_tick_pre(host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
     let infos = host.enchantments();
     let signature = runtime_signature(&infos);
     if signature.is_empty() {
+        // An unreadable or empty registry after a tags notice (joining a
+        // server without the enchantments the snapshot holds) must not leave
+        // the previous server's facts answering; a transient empty read
+        // without a notice keeps the existing snapshot, as at setup.
+        if take_snapshot_dirty() {
+            clear_runtime_enchantments();
+        }
         return;
     }
-    let unchanged = RUNTIME_ENCHANTS
-        .lock()
-        .ok()
-        .and_then(|slot| slot.as_ref().map(|table| table.signature == signature))
-        .unwrap_or(false);
+    let dirty = take_snapshot_dirty();
+    let unchanged = !dirty
+        && RUNTIME_ENCHANTS
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|table| table.signature == signature))
+            .unwrap_or(false);
     if !unchanged {
         let table = build_runtime_enchantments(host, &infos).map(Arc::new);
         if let Ok(mut slot) = RUNTIME_ENCHANTS.lock() {
             *slot = table;
+        } else if dirty {
+            // Keep the retry pending if the snapshot could not be replaced.
+            mark_snapshot_dirty();
         }
     }
 }
@@ -664,15 +793,29 @@ pub(crate) fn client_tick_pre(host: &mut dyn ClientHost, _: &mut ClientTickPreEv
 /// `tags_updated`: a client received its server's tags (login or an update in
 /// play). Remember whether that server is the single player window's own.
 /// The registry itself is not readable in this phase (a call is refused), so
-/// the snapshot is rebuilt on the next `client_tick_pre` when its signature
-/// changes instead.
+/// the snapshot is marked stale here and rebuilt on the next `client_tick_pre`
+/// (when its signature changes, or unconditionally while stale, which covers
+/// a data pack changing only an enchantment's `supported_items`).
 pub(crate) fn tags_updated(host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
     let HostSide::Client(_) = host else {
         return;
     };
+    mark_snapshot_dirty();
     if let TagsUpdateCause::ClientPacketReceived { integrated_server } = event.cause {
         INTEGRATED_SERVER.store(integrated_server, Ordering::Relaxed);
     }
+}
+
+/// `client_player_logging_out`: the client is leaving its world or server.
+/// Drop per-connection state so nothing from the previous world can answer
+/// for the next one: the integrated-server flag, the enchantment snapshot,
+/// the pending stale marker and any free-rename refund ticket. The next
+/// login's `tags_updated` and `client_tick_pre` rebuild the snapshot.
+pub(crate) fn client_logged_out() {
+    INTEGRATED_SERVER.store(false, Ordering::Relaxed);
+    SNAPSHOT_DIRTY.store(false, Ordering::Release);
+    clear_runtime_enchantments();
+    clear_free_rename();
 }
 
 // ---------------------------------------------------------------- anvil model
@@ -976,6 +1119,21 @@ pub(crate) fn config_reloading(_: HostSide<'_>, event: &mut ConfigReloadingEvent
     }
 }
 
+/// `config_unloading`: the server dropped its configs when the world stopped.
+/// The next world must start from the built-in defaults, not the previous
+/// world's (or its `serverconfig/` override's) settings. The enchantment
+/// snapshot and any pending free-rename ticket are per-world as well.
+pub(crate) fn config_unloading(_: &mut dyn ServerHost, event: &mut ConfigUnloadingEvent<'_>) {
+    if event.config.mod_id != MOD_ID {
+        return;
+    }
+    if let Ok(mut current) = CONFIG.lock() {
+        *current = Settings::DEFAULT;
+    }
+    clear_free_rename();
+    clear_runtime_enchantments();
+}
+
 /// Recomputes the anvil result and cost on the server. `anvil_update` runs
 /// after vanilla's `createResult`, so vanilla's result (which is empty when
 /// its cost reaches 40) is replaced by our own model.
@@ -989,6 +1147,13 @@ pub(crate) fn anvil_update(host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>)
         (None, Some(host)) => &**host,
         _ => return Flow::Continue,
     };
+    let (player, pos) = (event.player, event.pos);
+    // A fresh server-side computation replaces whatever a previous one left
+    // pending for this player at this anvil; only the current result may issue
+    // a refund ticket there. Other players' pending tickets stay.
+    if server.is_some() {
+        clear_free_rename_at(player, pos);
+    }
     let cfg = settings();
     if !cfg.enabled {
         return Flow::Continue;
@@ -1088,14 +1253,25 @@ pub(crate) fn anvil_update(host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>)
     // Horizon's anvil menu refuses a result whose XP cost is 0 (and so does
     // `mayPickup`); price a free rename at 1 level and refund it after the
     // craft in `anvil_craft_post`.
-    let (xp_cost, free_rename) = if model.output.is_some() && model.cost == 0 {
-        (1, true)
-    } else {
-        (model.cost, model.free_rename)
-    };
+    let (xp_cost, refund_free_rename) =
+        price_free_rename(model.cost, model.output.is_some(), model.free_rename);
     update.output = model.output;
     update.xp_cost = xp_cost;
     update.material_cost = i32::try_from(model.material_cost).unwrap_or(i32::MAX);
+    if server.is_some()
+        && refund_free_rename
+        && let Some(output) = update.output.as_ref()
+        && let Some(ticket) = free_rename_ticket(
+            host_ref,
+            player,
+            pos,
+            Some(&update.left),
+            update.right.as_ref(),
+            output,
+        )
+    {
+        record_free_rename(ticket);
+    }
     if let Some(server) = &server {
         log_line(
             *server,
@@ -1104,7 +1280,7 @@ pub(crate) fn anvil_update(host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>)
                 update.output.is_some(),
                 update.xp_cost,
                 update.material_cost,
-                free_rename,
+                refund_free_rename,
             ),
         );
     }
@@ -1112,27 +1288,32 @@ pub(crate) fn anvil_update(host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>)
 }
 
 /// Refunds the 1 level charged for a free rename. `anvil_craft_post` runs
-/// after the levels were taken and the inputs used up.
+/// after the levels were taken and the inputs used up. Only the exact craft
+/// `anvil_update` priced at 1 with `model.cost == 0` is refunded (the ticket
+/// names the player, block, inputs and output), so a vanilla rename on a LAN
+/// guest or dedicated server, a repair/enchant that happens to cost 1, or a
+/// rename plus a zero-cost repair is never refunded.
 pub(crate) fn anvil_craft_post(host: &mut dyn ServerHost, event: &mut AnvilCraftPostEvent<'_>) {
-    let cfg = settings();
-    if !cfg.enabled {
+    let craft = event.craft;
+    if craft.xp_cost != 1 {
         return;
     }
-    let craft = event.craft;
-    if craft.right.is_some() || craft.xp_cost != 1 {
+    let Some(current) = free_rename_ticket(
+        &*host,
+        event.player,
+        event.pos,
+        craft.left.as_ref(),
+        craft.right.as_ref(),
+        &craft.output,
+    ) else {
+        return;
+    };
+    if !take_matching_free_rename(&current) {
         return;
     }
     let Some(left) = craft.left.as_ref() else {
         return;
     };
-    if !free_rename_applies(&cfg, &item_id(&*host, left)) {
-        return;
-    }
-    // A rename happened when the custom name changed (including a
-    // formatting-only change such as `Foo` -> `§aFoo`).
-    if custom_name_raw(left) == custom_name_raw(&craft.output) {
-        return;
-    }
     let Some(player) = host.player(event.player) else {
         return;
     };
@@ -1164,6 +1345,22 @@ pub(crate) fn use_item_on_block(host: HostSide<'_>, event: &mut UseItemOnBlockEv
         return Flow::Continue;
     }
     let click = event.click;
+    // The repair is part of the same integrated-server-owner rules as the
+    // anvil cost model: a LAN guest and a dedicated server leave the click
+    // vanilla, and a client predicts the cancel only on its own integrated
+    // server (where the server's config and this process's are one).
+    let eligible = match &host {
+        HostSide::Server(host) => {
+            let host_ref: &dyn Host = &**host;
+            host_ref
+                .player(click.player)
+                .is_some_and(|player| player.is_singleplayer_owner(host_ref))
+        }
+        HostSide::Client(_) => INTEGRATED_SERVER.load(Ordering::Relaxed),
+    };
+    if !eligible {
+        return Flow::Continue;
+    }
     let Some(held) = click.stack else {
         return Flow::Continue;
     };
@@ -1213,12 +1410,21 @@ pub(crate) fn use_item_on_block(host: HostSide<'_>, event: &mut UseItemOnBlockEv
                 hand: click.hand,
             };
             let resource = ItemResource::of(held);
-            let consumed: u32 = host
-                .transaction(|host, tx| {
+            // Creative players repair the anvil without spending the block,
+            // as Easy Anvils does.
+            let creative = host
+                .player(click.player)
+                .and_then(|player| player.is_creative(&*host))
+                .unwrap_or(false);
+            let consumed: u32 = if creative {
+                1
+            } else {
+                host.transaction(|host, tx| {
                     let taken = place.extract(host, tx, &resource, 1);
                     if taken == 1 { Ok(1) } else { Err(0) }
                 })
-                .unwrap_or(0);
+                .unwrap_or(0)
+            };
             if consumed != 1 {
                 log_line(host, &format!("[repair] no iron block consumed at {pos:?}"));
                 return Flow::Continue;
@@ -1228,7 +1434,9 @@ pub(crate) fn use_item_on_block(host: HostSide<'_>, event: &mut UseItemOnBlockEv
             let ok = matches!(written, Ok(true));
             log_line(
                 host,
-                &format!("[repair] pos={pos:?} -> {target} written={ok} consumed={consumed}"),
+                &format!(
+                    "[repair] pos={pos:?} -> {target} written={ok} consumed={consumed} creative={creative}"
+                ),
             );
             *event.cancellation_result = InteractionResult::Success;
             if ok { Flow::Cancel } else { Flow::Continue }
@@ -1244,5 +1452,488 @@ fn repaired_block(state: &str) -> Option<&'static str> {
         "minecraft:damaged_anvil" => Some("minecraft:chipped_anvil"),
         "minecraft:chipped_anvil" => Some("minecraft:anvil"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_parses_to_default_settings() {
+        assert_eq!(parse_config(DEFAULT_CONFIG), Settings::DEFAULT);
+    }
+
+    #[test]
+    fn config_overrides_every_key() {
+        let cfg = parse_config(
+            r#"
+# full override, with inline comments and odd spacing
+anvil_rules_enabled=false
+prior_work_penalty = "vanilla"
+maximum_prior_work_penalty_increase = 9
+rename_and_repair_costs = "limited"
+penalty_free_renames_and_repairs = false # inline comment
+penalty_free_enchants_for_books = false
+too_expensive_limit = 40
+free_renames = "name_tags_only"
+halved_book_costs = false
+repair_with_material_unit_cost = 3
+repair_with_material_restored_durability = 0.5
+repair_with_other_item_cost = 4
+repair_with_other_item_bonus_durability = 0.2
+anvil_repairing = false
+renaming_supports_formatting = false
+"#,
+        );
+        assert!(!cfg.enabled);
+        assert_eq!(cfg.prior_work_penalty, PriorWork::Vanilla);
+        assert_eq!(cfg.maximum_prior_work_penalty_increase, 9);
+        assert_eq!(cfg.rename_and_repair_costs, RenameRepair::Limited);
+        assert!(!cfg.penalty_free_renames_and_repairs);
+        assert!(!cfg.penalty_free_enchants_for_books);
+        assert_eq!(cfg.too_expensive_limit, 40);
+        assert_eq!(cfg.free_renames, FreeRenames::NameTagsOnly);
+        assert!(!cfg.halved_book_costs);
+        assert_eq!(cfg.repair_with_material_unit_cost, 3);
+        assert_eq!(cfg.repair_with_material_restored_durability, 0.5);
+        assert_eq!(cfg.repair_with_other_item_cost, 4);
+        assert_eq!(cfg.repair_with_other_item_bonus_durability, 0.2);
+        assert!(!cfg.anvil_repairing);
+        assert!(!cfg.renaming_supports_formatting);
+    }
+
+    #[test]
+    fn config_other_enum_variants() {
+        let cfg = parse_config(
+            r#"
+prior_work_penalty = "none"
+rename_and_repair_costs = "vanilla"
+free_renames = "never"
+"#,
+        );
+        assert_eq!(cfg.prior_work_penalty, PriorWork::None);
+        assert_eq!(cfg.rename_and_repair_costs, RenameRepair::Vanilla);
+        assert_eq!(cfg.free_renames, FreeRenames::Never);
+
+        let cfg = parse_config(
+            r#"
+prior_work_penalty = "limited"
+rename_and_repair_costs = "fixed"
+free_renames = "all_items"
+"#,
+        );
+        assert_eq!(cfg.prior_work_penalty, PriorWork::Limited);
+        assert_eq!(cfg.rename_and_repair_costs, RenameRepair::Fixed);
+        assert_eq!(cfg.free_renames, FreeRenames::AllItems);
+    }
+
+    #[test]
+    fn config_invalid_values_keep_defaults_and_clamp() {
+        let cfg = parse_config(
+            r#"
+anvil_rules_enabled = yes
+prior_work_penalty = "bogus"
+maximum_prior_work_penalty_increase = 0
+rename_and_repair_costs = "bogus"
+penalty_free_renames_and_repairs = 1
+penalty_free_enchants_for_books = maybe
+too_expensive_limit = tomorrow
+free_renames = "bogus"
+halved_book_costs = nope
+repair_with_material_unit_cost = -5
+repair_with_material_restored_durability = 2.0
+repair_with_other_item_cost = -1
+repair_with_other_item_bonus_durability = -0.5
+anvil_repairing = 0
+renaming_supports_formatting = off
+this key is not an assignment
+"#,
+        );
+        assert!(cfg.enabled);
+        assert_eq!(cfg.prior_work_penalty, PriorWork::Limited);
+        assert_eq!(cfg.maximum_prior_work_penalty_increase, 1);
+        assert_eq!(cfg.rename_and_repair_costs, RenameRepair::Fixed);
+        assert!(cfg.penalty_free_renames_and_repairs);
+        assert!(cfg.penalty_free_enchants_for_books);
+        assert_eq!(cfg.too_expensive_limit, -1);
+        assert_eq!(cfg.free_renames, FreeRenames::AllItems);
+        assert!(cfg.halved_book_costs);
+        assert_eq!(cfg.repair_with_material_unit_cost, 0);
+        assert_eq!(cfg.repair_with_material_restored_durability, 1.0);
+        assert_eq!(cfg.repair_with_other_item_cost, 0);
+        assert_eq!(cfg.repair_with_other_item_bonus_durability, 0.0);
+        assert!(cfg.anvil_repairing);
+        assert!(cfg.renaming_supports_formatting);
+    }
+
+    #[test]
+    fn config_unknown_and_unapplied_wear_keys_are_ignored() {
+        // `anvil_break_chance` / `risk_free_anvil_renaming` are documented in the
+        // default file but not applied; parsing must leave the settings alone.
+        let cfg = parse_config(
+            r#"
+anvil_break_chance = 0.12
+risk_free_anvil_renaming = false
+some_future_key = "value"
+[section]
+"#,
+        );
+        assert_eq!(cfg, Settings::DEFAULT);
+    }
+
+    #[test]
+    fn strip_comment_respects_quoted_strings() {
+        assert_eq!(strip_comment("  # whole line"), "  ");
+        assert_eq!(
+            strip_comment(r#"free_renames = "all_items" # note"#),
+            r#"free_renames = "all_items" "#
+        );
+        assert_eq!(strip_comment(r#"x = "a#b""#), r#"x = "a#b""#);
+        assert_eq!(strip_comment("plain = true"), "plain = true");
+    }
+
+    #[test]
+    fn prior_work_penalty_none_and_vanilla() {
+        let mut cfg = Settings::DEFAULT;
+        cfg.prior_work_penalty = PriorWork::None;
+        for cost in [0, 1, 3, 63, u32::MAX] {
+            assert_eq!(apply_prior_work_penalty(&cfg, cost), 0);
+        }
+        cfg.prior_work_penalty = PriorWork::Vanilla;
+        for cost in [0, 1, 3, 63, u32::MAX] {
+            assert_eq!(apply_prior_work_penalty(&cfg, cost), cost);
+        }
+    }
+
+    #[test]
+    fn prior_work_penalty_limited_caps_each_increase() {
+        let mut cfg = Settings::DEFAULT;
+        assert_eq!(cfg.prior_work_penalty, PriorWork::Limited);
+        // value = repair_cost + 1; prior repairs = floor(log2(value));
+        // penalty grows 1, 2, 3, 4, then stays +4 per prior repair.
+        for (cost, expected) in [
+            (0, 0),
+            (1, 1),
+            (2, 1),
+            (3, 3),
+            (6, 3),
+            (7, 7),
+            (14, 7),
+            (15, 11),
+            (30, 11),
+            (31, 15),
+            (62, 15),
+            (63, 19),
+            (126, 19),
+            (127, 23),
+        ] {
+            assert_eq!(
+                apply_prior_work_penalty(&cfg, cost),
+                expected,
+                "repair_cost {cost}"
+            );
+        }
+        // The per-step cap is configurable and clamped to at least 1.
+        cfg.maximum_prior_work_penalty_increase = 2;
+        assert_eq!(apply_prior_work_penalty(&cfg, 63), 11);
+        cfg.maximum_prior_work_penalty_increase = 1;
+        assert_eq!(apply_prior_work_penalty(&cfg, 63), 6);
+        cfg.maximum_prior_work_penalty_increase = 0;
+        assert_eq!(apply_prior_work_penalty(&cfg, 63), 6);
+        cfg.maximum_prior_work_penalty_increase = 100;
+        assert_eq!(apply_prior_work_penalty(&cfg, 63), 63);
+    }
+
+    #[test]
+    fn free_rename_cost_honours_scope() {
+        let mut cfg = Settings::DEFAULT;
+        assert_eq!(free_rename_cost(&cfg, "minecraft:diamond_sword"), 0);
+        assert_eq!(free_rename_cost(&cfg, "minecraft:name_tag"), 0);
+
+        cfg.free_renames = FreeRenames::Never;
+        assert_eq!(free_rename_cost(&cfg, "minecraft:diamond_sword"), 1);
+        assert_eq!(free_rename_cost(&cfg, "minecraft:name_tag"), 1);
+
+        cfg.free_renames = FreeRenames::NameTagsOnly;
+        assert_eq!(free_rename_cost(&cfg, "minecraft:name_tag"), 0);
+        assert_eq!(free_rename_cost(&cfg, "minecraft:diamond_sword"), 1);
+        assert_eq!(free_rename_cost(&cfg, "minecraft:name_tag"), 0);
+    }
+
+    #[test]
+    fn increased_repair_cost_doubles_plus_one_and_clamps() {
+        assert_eq!(increased_repair_cost(0), 1);
+        assert_eq!(increased_repair_cost(1), 3);
+        assert_eq!(increased_repair_cost(2), 5);
+        assert_eq!(increased_repair_cost(63), 127);
+        assert_eq!(increased_repair_cost(127), 255);
+        assert_eq!(
+            increased_repair_cost(i32::MAX as u32),
+            i32::MAX as u32,
+            "must not exceed the int component's range"
+        );
+        assert_eq!(increased_repair_cost(u32::MAX), i32::MAX as u32);
+    }
+
+    #[test]
+    fn apply_formatting_converts_valid_codes_only() {
+        assert_eq!(apply_formatting("&aExcalibur"), "§aExcalibur");
+        assert_eq!(apply_formatting("&l&oHi"), "§l§oHi");
+        assert_eq!(apply_formatting("&A"), "§a");
+        assert_eq!(
+            apply_formatting("&0&1&2&3&4&5&6&7&8&9&a&b&c&d&e&f&k&l&m&n&o&r"),
+            "§0§1§2§3§4§5§6§7§8§9§a§b§c§d§e§f§k§l§m§n§o§r"
+        );
+        assert_eq!(apply_formatting("&z&"), "&z&");
+        assert_eq!(apply_formatting("&&a"), "&§a");
+        assert_eq!(apply_formatting("plain"), "plain");
+        assert_eq!(apply_formatting("中文&a测试"), "中文§a测试");
+        assert_eq!(apply_formatting("§a already"), "§a already");
+        assert_eq!(apply_formatting("&"), "&");
+    }
+
+    #[test]
+    fn clean_patch_removes_only_damage_entries() {
+        let mut patch = Compound::new();
+        patch.insert("minecraft:damage".into(), Tag::Int(5));
+        patch.insert("!minecraft:damage".into(), Tag::End);
+        patch.insert("minecraft:repair_cost".into(), Tag::Int(63));
+        patch.insert("minecraft:custom_name".into(), Tag::String("Sword".into()));
+        clean_patch(&mut patch);
+        assert!(!patch.contains_key(&"minecraft:damage".into()));
+        assert!(!patch.contains_key(&"!minecraft:damage".into()));
+        assert_eq!(
+            patch.get(&"minecraft:repair_cost".into()),
+            Some(&Tag::Int(63))
+        );
+        assert!(patch.contains_key(&"minecraft:custom_name".into()));
+        assert_eq!(patch.len(), 2);
+
+        let mut empty = Compound::new();
+        clean_patch(&mut empty);
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn tag_u32_reads_integral_tags_and_rejects_others() {
+        assert_eq!(tag_u32(&Tag::Byte(3)), Some(3));
+        assert_eq!(tag_u32(&Tag::Short(300)), Some(300));
+        assert_eq!(tag_u32(&Tag::Int(7)), Some(7));
+        assert_eq!(tag_u32(&Tag::Long(12)), Some(12));
+        assert_eq!(tag_u32(&Tag::Byte(-1)), None);
+        assert_eq!(tag_u32(&Tag::Short(-1)), None);
+        assert_eq!(tag_u32(&Tag::Int(-1)), None);
+        assert_eq!(tag_u32(&Tag::Long(-1)), None);
+        assert_eq!(tag_u32(&Tag::Float(3.0f32.to_bits())), Some(3));
+        assert_eq!(tag_u32(&Tag::Double(4.0f64.to_bits())), Some(4));
+        assert_eq!(tag_u32(&Tag::String("7".into())), None);
+        assert_eq!(tag_u32(&Tag::End), None);
+    }
+
+    #[test]
+    fn set_level_overwrites_existing_and_appends_new() {
+        let mut levels = vec![("minecraft:sharpness".to_string(), 1)];
+        set_level(&mut levels, "minecraft:sharpness", 3);
+        assert_eq!(levels, vec![("minecraft:sharpness".to_string(), 3)]);
+        set_level(&mut levels, "minecraft:unbreaking", 2);
+        assert_eq!(
+            levels,
+            vec![
+                ("minecraft:sharpness".to_string(), 3),
+                ("minecraft:unbreaking".to_string(), 2),
+            ]
+        );
+        // An existing level is kept in place, not duplicated.
+        set_level(&mut levels, "minecraft:sharpness", 5);
+        assert_eq!(
+            levels,
+            vec![
+                ("minecraft:sharpness".to_string(), 5),
+                ("minecraft:unbreaking".to_string(), 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn repaired_block_advances_one_stage() {
+        assert_eq!(
+            repaired_block("minecraft:damaged_anvil[facing=north]"),
+            Some("minecraft:chipped_anvil")
+        );
+        assert_eq!(
+            repaired_block("minecraft:chipped_anvil"),
+            Some("minecraft:anvil")
+        );
+        assert_eq!(repaired_block("minecraft:anvil[facing=east]"), None);
+        assert_eq!(repaired_block("minecraft:stone"), None);
+    }
+
+    #[test]
+    fn is_blank_treats_whitespace_as_blank() {
+        assert!(is_blank(""));
+        assert!(is_blank("   "));
+        assert!(is_blank("\t\n"));
+        assert!(!is_blank(" &aName "));
+    }
+
+    #[test]
+    fn runtime_signature_keeps_only_minecraft_ids_with_level_and_cost() {
+        let infos = vec![
+            EnchantmentInfo::new(
+                "minecraft:sharpness".into(),
+                5,
+                10,
+                1,
+                false,
+                Text::literal("Sharpness"),
+            ),
+            EnchantmentInfo::new(
+                "othermod:sparkle".into(),
+                3,
+                2,
+                4,
+                false,
+                Text::literal("Sparkle"),
+            ),
+            EnchantmentInfo::new(
+                "minecraft:mending".into(),
+                1,
+                2,
+                4,
+                true,
+                Text::literal("Mending"),
+            ),
+        ];
+        assert_eq!(
+            runtime_signature(&infos),
+            vec![
+                ("minecraft:sharpness".to_string(), 5, 1),
+                ("minecraft:mending".to_string(), 1, 4),
+            ]
+        );
+        assert!(runtime_signature(&[]).is_empty());
+        assert!(
+            runtime_signature(&[EnchantmentInfo::new(
+                "othermod:sparkle".into(),
+                3,
+                2,
+                4,
+                false,
+                Text::literal("Sparkle"),
+            )])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn price_free_rename_only_refunds_a_rename_only_zero_cost() {
+        assert_eq!(price_free_rename(0, true, true), (1, true));
+        // A zero-cost model that is not a rename-only operation (an edge
+        // config) is priced at 1 to be takeable, but is not refunded.
+        assert_eq!(price_free_rename(0, true, false), (1, false));
+        assert_eq!(price_free_rename(0, false, true), (0, false));
+        assert_eq!(price_free_rename(1, true, true), (1, false));
+        assert_eq!(price_free_rename(4, true, false), (4, false));
+        assert_eq!(price_free_rename(-1, true, true), (-1, false));
+    }
+
+    fn sample_ticket() -> FreeRenameTicket {
+        FreeRenameTicket {
+            player: 7,
+            pos: [1, 64, -3],
+            left: Some(
+                r#"{"id":"minecraft:diamond_sword","count":1}"#.to_string(),
+            ),
+            right: None,
+            output: r#"{"id":"minecraft:diamond_sword","count":1,"components":{"minecraft:custom_name":"Blade"}}"#
+                .to_string(),
+        }
+    }
+
+    #[test]
+    fn session_state_flags_ticket_and_logout_are_consistent() {
+        // Only this test touches these process-wide helpers; start clean.
+        clear_free_rename();
+        let _ = take_snapshot_dirty();
+        assert!(!take_snapshot_dirty());
+        mark_snapshot_dirty();
+        assert!(take_snapshot_dirty());
+        assert!(!take_snapshot_dirty());
+        mark_snapshot_dirty();
+        mark_snapshot_dirty();
+        assert!(take_snapshot_dirty());
+        assert!(!take_snapshot_dirty());
+
+        // A ticket is claimed once by the exact craft that matches it.
+        let ticket = sample_ticket();
+        record_free_rename(ticket.clone());
+        assert!(take_matching_free_rename(&ticket));
+        assert!(
+            !take_matching_free_rename(&ticket),
+            "a refund ticket is consumed once"
+        );
+
+        // Two players/positions keep independent tickets; clearing one
+        // anvil's pending update or claiming one craft leaves the other.
+        let mut other = sample_ticket();
+        other.player = 8;
+        other.pos = [2, 64, -3];
+        record_free_rename(ticket.clone());
+        record_free_rename(other.clone());
+        assert!(take_matching_free_rename(&other));
+        assert!(
+            take_matching_free_rename(&ticket),
+            "the other player's ticket survives"
+        );
+        record_free_rename(ticket.clone());
+        record_free_rename(other.clone());
+        clear_free_rename_at(ticket.player, ticket.pos);
+        assert!(!take_matching_free_rename(&ticket));
+        assert!(
+            take_matching_free_rename(&other),
+            "clearing one anvil leaves another player's ticket"
+        );
+
+        // Every field is part of the identity: a changed player, block,
+        // input, addition or output is a different craft.
+        for mutate in [
+            (|t: &mut FreeRenameTicket| t.player = 8) as fn(&mut FreeRenameTicket),
+            |t: &mut FreeRenameTicket| t.pos = [1, 64, -2],
+            |t: &mut FreeRenameTicket| t.left = Some("other".into()),
+            |t: &mut FreeRenameTicket| t.left = None,
+            |t: &mut FreeRenameTicket| t.right = Some("book".into()),
+            |t: &mut FreeRenameTicket| t.output = "other".into(),
+        ] {
+            record_free_rename(ticket.clone());
+            let mut current = ticket.clone();
+            mutate(&mut current);
+            assert!(
+                !take_matching_free_rename(&current),
+                "a different craft must not claim the ticket"
+            );
+            // A mismatch leaves the pending ticket untouched for the craft
+            // it really belongs to.
+            assert!(take_matching_free_rename(&ticket));
+        }
+
+        // Leaving the world/server drops the session state, including a
+        // snapshot and a ticket left by the previous world.
+        let table = RuntimeEnchantments {
+            signature: Vec::new(),
+            facts: HashMap::new(),
+            supported: HashMap::new(),
+        };
+        if let Ok(mut slot) = RUNTIME_ENCHANTS.lock() {
+            *slot = Some(Arc::new(table));
+        }
+        INTEGRATED_SERVER.store(true, Ordering::Relaxed);
+        mark_snapshot_dirty();
+        record_free_rename(ticket.clone());
+        client_logged_out();
+        assert!(!INTEGRATED_SERVER.load(Ordering::Relaxed));
+        assert!(!take_snapshot_dirty());
+        assert!(runtime_enchantments().is_none());
+        assert!(!take_matching_free_rename(&ticket));
     }
 }

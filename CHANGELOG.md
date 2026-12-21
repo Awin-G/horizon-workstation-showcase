@@ -4,6 +4,108 @@ All notable changes to **Workstation Showcase** (`workstation_showcase`) are rec
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow the mod's own `0.x` numbering.
 
+## 0.2.0 — 2026-12-21
+
+Fixes for the defects found in the 0.1.0 QA and review, plus the first unit tests and a
+correction pass on the documentation. The 0.1.0 release asset and its published page are
+not changed or re-issued.
+
+### Fixed
+
+- **Old entries without `dim` render again.** An entry written by an early prototype
+  (no `dim` key) is treated as part of the dimension holding it, so it renders on its
+  block and keeps, restores and drops normally. Data is not rewritten in bulk: the
+  missing field stays absent in the saved NBT until the entry is stored again, when the
+  current dimension is filled in. Entries that do carry a dimension stay in their own
+  dimension; a synced chunk's entries for another dimension are never dropped by the
+  watch.
+- **The enchantment snapshot refreshes when only `supported_items` changes.**
+  `tags_updated` now marks the snapshot stale (`SNAPSHOT_DIRTY`) and `client_tick_pre`
+  rebuilds it even when the `(id, max_level, anvil_cost)` signature is unchanged; the
+  item/support cross-product is still built only on a change, so the normal tick cost is
+  one `enchantments()` read and one atomic load. An empty/unreadable registry after a
+  tags notice drops the previous server's snapshot instead of keeping it, and the
+  snapshot and flags are dropped when leaving the world. `/reload` with a world data
+  pack was exercised; the singleplayer client-API limitation for changing
+  `supported_items` is documented under Known issues.
+- **`menu.info.bookcases` no longer reads 0 on server-side enchanting menus.** The
+  remote branch now counts the local shelf power (lenient ring + facing chiseled
+  shelves) on two new HEAD mixins: `magic_bookcases` on `station_changed` and
+  `magic_bookcases_data` on `remote_station_data` (opening a server's menu creates the
+  client station without `station_changed`; its data packets fill the count). Offers
+  and clues still come from the server. Verified: 2 shelves + 6 chiseled books → 4;
+  0 shelves → 0; 2 shelves → 2.
+- **Free-rename refund is exact, and no longer leaks to LAN guests or dedicated
+  servers.** `anvil_update` records a refund ticket per `(player, block)` (player,
+  block, left/right/output SNBT) only when it actually prices a `model.cost == 0`
+  rename-only result at 1 level
+  (`price_free_rename`), on the server side and only when the integrated-server-owner
+  eligibility holds. `anvil_craft_post` refunds only a matching ticket and consumes it;
+  the old `xp_cost == 1` / `right.is_none()` / name-change heuristics are gone, so a
+  vanilla rename on a guest or dedicated server, a repair/enchant costing 1, or a free
+  rename plus a zero-cost repair is neither refunded nor missed. Tickets are cleared on
+  each new server-side `anvil_update`, on logout and on config unload.
+- **Iron-block anvil repair is gated like the rest of the rules.** It runs for the
+  integrated server's owner only (singleplayer/LAN host); a LAN guest or dedicated
+  server gets the vanilla click. A client predicts the cancel only when connected to
+  its own integrated server (`INTEGRATED_SERVER`), so a modded client on an unmodded or
+  differently configured server no longer predicts a cancel the server will not perform.
+  Creative players repair the anvil without consuming the iron block (as Easy Anvils
+  does); survival still consumes one.
+- **Config and session state no longer outlive a world.** `config_unloading` resets the
+  loaded config to the defaults and clears the snapshot and refund ticket;
+  `client_player_logging_out` clears `INTEGRATED_SERVER`, the pending snapshot and a
+  refund ticket. A world whose `serverconfig/` cannot be loaded starts from the defaults
+  instead of the previous world's settings.
+
+### Added
+
+- **19 unit tests** in `src/anvil_rules.rs` for the pure helpers: config parsing
+  (default, full override, invalid values and clamping, comments and quoted `#`, unknown
+  and forward-compat keys), `apply_prior_work_penalty` (`limited`/`vanilla`/`none`, the
+  per-step cap and the 0–127 sequence), `free_rename_cost` scopes, `increased_repair_cost`
+  (including saturation), `apply_formatting` (full code table, case, `&&`, trailing
+  code, UTF-8), `clean_patch`, `tag_u32`, `set_level`, `repaired_block`, `is_blank`,
+  `runtime_signature`, `price_free_rename`, and the free-rename ticket/claim and
+  session-reset rules.
+- Two new HEAD mixins for the remote `bookcases` count (`magic_bookcases`,
+  `magic_bookcases_data`) and their two helper files; the package now has **13 mixins
+  patching 12 client functions** and 2 injected modules.
+
+### Changed
+
+- Version **0.2.0** in `Cargo.toml`, `Cargo.lock` and `horizon-mod.toml`.
+- Documentation corrections: 12 client functions (13 mixins, not 11 mixins/10
+  functions); attachment sync is limited to clients that negotiated `horizon:attachment_sync`;
+  the vanilla 15 cap is on bookshelf power used for offers, not on level cost; chiseled
+  bookshelf contributions are summed before the floor division; `&` formatting is a
+  Workstation Showcase extension (Easy Anvils accepts literal `§`); the Easy Magic
+  values are fixed at upstream defaults while upstream Easy Magic has its own config;
+  the re-roll tooltip is only shown with an offer; the `too_expensive_limit = -1` cap
+  note, the free-rename edge and the LAN/dedicated scope are stated where they apply;
+  the old-entry `dim` note is replaced by the fixed behaviour.
+- **0.1.0 release notes and assets are kept as historical** (the published 0.1.0 page
+  wording is not edited and the asset is not re-uploaded).
+
+### Known issues and limits
+
+- `anvil_break_chance` and `risk_free_anvil_renaming` are still accepted but not applied
+  in this branch (a separate anvil-wear change needs a native mixin).
+- In singleplayer, Horizon's client-side `enchantment_supports` reads the prepared base
+  resources and `/reload` does not resync data-driven enchantment definitions to the
+  client; a world data pack that changes `supported_items` is therefore not reflected
+  in the mod's cost model even after `/reload` or reopening the world (vanilla's result
+  follows the server's registry). The snapshot itself is rebuilt on the tags notice.
+- **Not tested in game:** LAN guests and dedicated servers (the eligibility/ticket and
+  prediction gates are covered by code paths and unit-tested pure helpers only), and
+  multi-dimension LAN guests. The 0.1.0 QA covered singleplayer keep/restore/drop,
+  cross-dimension isolation, `damaged_anvil` result taking and chunk unload/reload.
+- The general limits from 0.1.0 still apply (no Easy Magic settings in this mod, no
+  hopper/comparator integration, no full enchantment hint list, no item model animation,
+  no modded bookshelf power providers, uncapped shelf count, 0 levels cannot take a free
+  rename, `/setblock`/explosion drops are detected on the next tick, and the mod is
+  incompatible with `easymagic` and untested with `toocheap`/`bebpm`).
+
 ## 0.1.0 — 2026-12-21
 
 First public release: an MPL-2.0 native mod for Horizon 26.3 that keeps and displays the

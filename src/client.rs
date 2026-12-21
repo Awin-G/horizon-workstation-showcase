@@ -2,7 +2,9 @@
 // enchanting screen (ModEnchantmentScreen.renderRerollButton, 38x27 at the screen's left + 14,
 // top + 16), its click (clickMenuButton 4), and the enchanting power around a table
 // (ModEnchantmentMenu.getEnchantingPower with Homestead's config: lenient_bookshelves,
-// chiseled_bookshelf_enchanting_power FACING).
+// chiseled_bookshelf_enchanting_power FACING). A table on a server (singleplayer's
+// integrated server included) gets its offers from the server, so its local shelf count is
+// filled here for `menu.info`.
 //
 // Injected as `crate::game::stations::magic_client` (from src/client.rs). Ported from
 // archive/easy-magic (Easy Magic 8.0.1 by Fuzs, lavoide's 0.4.2 native/mixins port).
@@ -250,4 +252,30 @@ pub(crate) fn chiseled_power(game: &Game<'_>, pos: [i32; 3]) -> i32 {
             .count() as i32;
     }
     books / 3
+}
+
+/// A server's enchanting menu carries the offers in its data slots but not the
+/// shelf count. Count it on the client as the local branch does
+/// (`count_bookshelves` = lenient ring power + facing chiseled shelves) so
+/// `station_info`'s `bookcases` is populated on server-side enchanting tables.
+/// Called at the start of `station_changed` and `remote_station_data` (opening
+/// a server's menu creates the station without `station_changed`, then fills
+/// its slots from data packets); the original remote branches do not overwrite
+/// the field. Offers are still the server's.
+pub(crate) fn refresh_remote_bookcases(game: &mut Game<'_>) {
+    if game.remote.is_none() {
+        return;
+    }
+    let Some(pos) = game
+        .station
+        .as_ref()
+        .filter(|s| s.kind == Kind::Enchanting)
+        .map(|s| s.pos)
+    else {
+        return;
+    };
+    let bookcases = power(game, pos) + chiseled_power(game, pos);
+    if let Some(s) = game.station.as_mut() {
+        s.bookcases = bookcases;
+    }
 }

@@ -21,7 +21,10 @@ pub(crate) const KIND_ENCHANTING: i32 = 2;
 pub(crate) struct Entry {
     pub kind: i32,
     // The dimension the block is in (chunk holders carry no dimension on the
-    // client, where synced values of all dimensions share one map).
+    // client, where synced values of all dimensions share one map). Empty for
+    // entries written by an early prototype before this field existed: such
+    // an entry belongs to whichever dimension holds it (see `in_dim`), and is
+    // filled in with the current dimension on the next natural rewrite.
     pub dim: String,
     pub items: Vec<Option<ItemStack>>,
     // The derived result (crafting result slot / anvil result slot) as it was
@@ -48,7 +51,12 @@ fn encode(t: &ChunkData) -> std::result::Result<Compound, AttachmentError> {
         let mut c = Compound::new();
         c.insert("pos".into(), Tag::IntArray(pos.to_vec()));
         c.insert("kind".into(), Tag::Int(entry.kind));
-        c.insert("dim".into(), Tag::String(entry.dim.as_str().into()));
+        // Keep a legacy entry's missing `dim` missing until it is stored again
+        // (`store_entry` fills in the current dimension); an empty dimension is
+        // equivalent to the absent field.
+        if !entry.dim.is_empty() {
+            c.insert("dim".into(), Tag::String(entry.dim.as_str().into()));
+        }
         let mut items = Vec::new();
         for (slot, stack) in entry.items.iter().enumerate() {
             if let Some(stack) = stack {
@@ -121,6 +129,14 @@ fn decode(c: &Compound) -> std::result::Result<ChunkData, AttachmentError> {
 
 fn none() -> ChunkData {
     ChunkData::default()
+}
+
+/// Whether an entry's recorded dimension is the current one. Entries from the
+/// early prototype have no `dim` (decoded as empty) and are treated as part of
+/// the current dimension, so they render and behave like any other entry there;
+/// entries that do carry a dimension stay in their own dimension.
+fn in_dim(entry_dim: &str, current_dim: &str) -> bool {
+    entry_dim.is_empty() || entry_dim == current_dim
 }
 
 static SHOWCASE: AttachmentType<ChunkData> = AttachmentType {
@@ -524,7 +540,10 @@ pub(crate) fn watch(game: &mut Game<'_>) {
         let mut keep = Vec::with_capacity(data.0.len());
         let mut gone = Vec::new();
         for (pos, entry) in data.0 {
-            if block_matches(&block_name(game, pos), entry.kind) {
+            // An entry recorded for another dimension is left alone here: only
+            // the current dimension's entries are checked against this
+            // dimension's blocks and dropped.
+            if !in_dim(&entry.dim, dim) || block_matches(&block_name(game, pos), entry.kind) {
                 keep.push((pos, entry));
             } else {
                 gone.push((pos, entry));
@@ -691,7 +710,7 @@ pub(crate) fn render_geometry(
         }
     }
     let dim = game.dim.id();
-    entries.retain(|(_, e)| e.dim == dim);
+    entries.retain(|(_, e)| in_dim(&e.dim, dim));
     if entries.is_empty() {
         return;
     }

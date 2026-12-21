@@ -10,7 +10,7 @@
 #   clients seeing that chunk).
 id = "workstation_showcase"
 name = "Workstation Showcase"
-version = "0.1.0"
+version = "0.2.0"
 description = "Keeps items in the vanilla crafting table, anvil and enchanting table: close the screen and they stay in the block; reopen and they return; they are displayed on the block, drop when it breaks, and survive a reload. Adds the Easy Magic re-roll and lenient/chiseled bookshelves and the Easy Anvils cost, rename and repair rules."
 authors = ["Awin-G", "Fuzs", "lavoide"]
 license = "MPL-2.0"
@@ -161,6 +161,30 @@ bindings = [
   { name = "conn", ty = "u32", value = "conn" },
   { name = "window", ty = "i32", value = "window" },
   { name = "id", ty = "i32", value = "id" },
+]
+
+# A server's enchanting menu (singleplayer's integrated server too) carries
+# the offers but not the local shelf count; count it before the station
+# update runs, for `menu.info`.
+[[native.mixin]]
+id = "magic_bookcases"
+kind = "HEAD"
+target = "horizon_client::game::stations::Game<'_>::station_changed"
+helper = "src/mixins/magic_bookcases.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+]
+
+# Opening a server's enchanting menu creates the client station and fills its
+# offers from the server's data slots without a `station_changed`; the data
+# packets are the point where the local shelf count can be written.
+[[native.mixin]]
+id = "magic_bookcases_data"
+kind = "HEAD"
+target = "horizon_client::game::remote_stations::Game<'_>::remote_station_data"
+helper = "src/mixins/magic_bookcases_data.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
 ]
 
 # Chiseled bookshelves facing the table add a third of their books to the
