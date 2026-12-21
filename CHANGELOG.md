@@ -77,9 +77,10 @@ Anvils rules and the Easy Magic re-roll/bookshelf extras merged in.
   applied and `left_out: []`), and run in a test world. The official-build
   evidence covers the crafting table keeping its grid across close/reopen, the three
   stations displayed in the world, the anvil cost rule at 22 levels and back to 66 with
-  the rules disabled, a rename, the enchanting screen with the re-roll button and its
-  tooltip and with bookshelves, and a broken station dropping its kept items
-  (`screenshots/`). The official launcher 0.2.111 currently cannot native-build mixin
+  the rules disabled, the enchanting screen with the re-roll button and its tooltip and
+  with bookshelves, and a broken station dropping its kept items (`screenshots/`). A
+  free rename was checked in the earlier local acceptance run; there is no rename
+  screenshot in `screenshots/`. The official launcher 0.2.111 currently cannot native-build mixin
   mods ([horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626));
   the same package is expected to work on 0.2.111 once its tool list pins the
   `4b21053b491513f3991272cca1898e39889de06c` mixins revision.

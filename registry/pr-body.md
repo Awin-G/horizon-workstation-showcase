@@ -50,15 +50,17 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
 - **Official launcher 0.2.110 (Nightly `c666da0`):** staged into an isolated official
   launcher home, validated and native-built by the launcher from the source package
   (`native-c666da0-584d578a6ef4`, `left_out: []`, the pinned Mixins revision recorded as
-  `horizon_mixins`, 12 mixin patches applied / `libhorizon_patch.so` present), and run
-  in a test world. Official-build evidence in `screenshots/`: the crafting table keeping
-  its 3×3 grid across close/reopen (`06`), the three stations displayed in the world
-  (`14`), the anvil cost rule at 22 levels (`09`) and back to vanilla 66 with the rules
-  disabled (`11`), a rename (`10`), the enchanting screen with the re-roll button and
-  tooltip (`08`) and bookshelves (`13`), and a broken station dropping its kept items
-  (`12`). The third-round rendering close-ups (`02`–`05`) and the empty-after-break
-  view (`10`) are from the local development build (Horizon `7da7e25c`) — same source,
-  one SDK generation earlier. The capture used the launcher's staged-source path; after
+  `horizon_mixins`, 11 mixins patching 10 functions applied / `libhorizon_patch.so`
+  present), and run in a test world. Official-build evidence in `screenshots/` (`06`,
+  `08`, `09`, `11`–`14`): the crafting table keeping its 3×3 grid across close/reopen
+  (`06`), the three stations displayed in the world (`14`), the anvil cost rule at 22
+  levels (`09`) and back to vanilla 66 with the rules disabled (`11`), the enchanting
+  screen with the re-roll button and tooltip (`08`) and bookshelves (`13`), and a broken
+  station dropping its kept items (`12`). The remaining captures (`01`–`05`, `07`, `10`)
+  are from the local development build (Horizon `7da7e25c`) — same source, one SDK
+  generation earlier; `10` is the empty-after-break view. A free rename (`&a` formatting
+  code) was verified in the local run log, but has no screenshot in `screenshots/`. The
+  capture used the launcher's staged-source path; after
   the release was published, `mods add-github
   https://github.com/Awin-G/horizon-workstation-showcase` with launcher 0.2.110 installed
   the release asset (SHA-256 matched) and `native-build` produced
@@ -92,6 +94,23 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
 - **CI:** `.github/workflows/ci.yml` runs fmt, clippy, tests, the official build
   (accepting only the known mixin-packaging error above and requiring the `.hmod` to
   exist) and `cargo horizon-mod check` on the package.
+- **Release-page note:** the `v0.1.0` release body was generated from an earlier
+  CHANGELOG draft and still says "12 mixin patches"; the package has 11 mixins patching
+  10 functions (see `horizon-mod.toml` and the checker output above), and `CHANGELOG.md`
+  on `main` now has the corrected wording. Only the release page text is stale — the
+  asset and the entry are correct.
+- **Further checks on the release asset (isolated official 0.2.110 home):** all three
+  stations kept/restored and survived quit and restart; `/setblock air` and `/setblock
+  stone` replacement dropped the kept items (the derived result slot is not stored,
+  dropped or duplicated, and is recomputed on reopen); the anvil kept its entries when
+  replaced by `damaged_anvil`/`chipped_anvil`; same-coordinate entries in the Overworld
+  and Nether stayed separate; chunk unload/reload restored entries; an entry from an
+  early prototype without `dim` was kept, restored and dropped but not rendered until
+  stored again; taking a result from a `damaged_anvil` worked (cost 22, levels 63→41);
+  re-roll disabled states (no lapis, 2 XP < 5, no offer) made no change; iron blocks
+  repaired chipped/damaged anvils; six books in a chiseled bookshelf facing the table
+  added +2 power. No loss, duplication, panic or error was observed. These notes are
+  from a local review run; not every case has a screenshot in `screenshots/`.
 
 ### Known limits (not blockers; for reviewers)
 
@@ -112,8 +131,11 @@ re-roll button/lenient bookshelf helpers and `src/client.rs`, as listed in `NOTI
 - A free rename shows 1 level and refunds it afterwards, so at 0 levels the anvil cannot
   take the result.
 - Old entries without the `dim` field (early prototypes) are not rendered; keeping,
-  restoring and dropping still work.
+  restoring and dropping still work. Opening and closing that station once writes the
+  current dimension, after which the entry renders normally.
 - Not tested: LAN guests/multiplayer concurrency, spectator clicks on the re-roll button,
-  same-tick races with `/setblock` or breaking, taking a result from a `damaged_anvil`,
-  other window sizes, cross-chunk unload, and `toocheap`/`bebpm`/other mixin mods together.
+  same-tick races with `/setblock` or breaking, explosions or `/fill` replacing a
+  station, more than 15 bookshelves, other window sizes, and `toocheap`/`bebpm`/other
+  mixin mods together. (Taking a result from a damaged anvil and chunk unload/reload
+  were checked on the release asset, as listed above.)
 - Enchanting's `button + 1` level and lapis deduction is vanilla behaviour, not a defect.
