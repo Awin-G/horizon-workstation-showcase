@@ -68,9 +68,18 @@ not changed or re-issued.
   code, UTF-8), `clean_patch`, `tag_u32`, `set_level`, `repaired_block`, `is_blank`,
   `runtime_signature`, `price_free_rename`, and the free-rename ticket/claim and
   session-reset rules.
+- **Anvil wear settings now apply:** `anvil_break_chance` (default 0.05 instead of
+  vanilla's 0.12) and `risk_free_anvil_renaming` (rename-only takes never wear the
+  anvil). A HEAD on the server-side take (`lan_station_combined` + `anvil_used`) reads
+  the loaded server config through a support module injected into
+  `native_configs.rs`, skips the wear roll for rename-only takes when configured, and
+  keeps vanilla block transitions, break path, level events and creative behaviour;
+  `anvil_rules_enabled = false` keeps vanilla wear (0.12, including renames). The two
+  config keys were accepted but had no effect since 0.1.0.
 - Two new HEAD mixins for the remote `bookcases` count (`magic_bookcases`,
-  `magic_bookcases_data`) and their two helper files; the package now has **13 mixins
-  patching 12 client functions** and 2 injected modules.
+  `magic_bookcases_data`), the anvil-wear HEADs (`lan_anvil_note`, `anvil_used_head`)
+  and their helper files; the package now has **15 mixins patching 14 client
+  functions** and 3 injected modules.
 
 ### Changed
 
@@ -89,16 +98,17 @@ not changed or re-issued.
 
 ### Known issues and limits
 
-- `anvil_break_chance` and `risk_free_anvil_renaming` are still accepted but not applied
-  in this branch (a separate anvil-wear change needs a native mixin).
+- Anvil wear was verified in singleplayer's integrated server; LAN guests and dedicated
+  servers use the same server-side path in code, but were not run in game. A remote
+  client's own wear prediction is unchanged (the server's block update corrects it).
 - In singleplayer, Horizon's client-side `enchantment_supports` reads the prepared base
   resources and `/reload` does not resync data-driven enchantment definitions to the
   client; a world data pack that changes `supported_items` is therefore not reflected
   in the mod's cost model even after `/reload` or reopening the world (vanilla's result
   follows the server's registry). The snapshot itself is rebuilt on the tags notice.
-- **Not tested in game:** LAN guests and dedicated servers (the eligibility/ticket and
-  prediction gates are covered by code paths and unit-tested pure helpers only), and
-  multi-dimension LAN guests. The 0.1.0 QA covered singleplayer keep/restore/drop,
+- **Not tested in game:** LAN guests and dedicated servers (the eligibility/ticket,
+  prediction and anvil-wear gates are covered by code paths and unit-tested pure helpers
+  only), and multi-dimension LAN guests. The 0.1.0 QA covered singleplayer keep/restore/drop,
   cross-dimension isolation, `damaged_anvil` result taking and chunk unload/reload.
 - The general limits from 0.1.0 still apply (no Easy Magic settings in this mod, no
   hopper/comparator integration, no full enchantment hint list, no item model animation,

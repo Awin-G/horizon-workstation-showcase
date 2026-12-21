@@ -128,6 +128,13 @@ available in config:
   block repairs it one stage; survival consumes one iron block and creative does not
   (`anvil_repairing`). Integrated-server owner only, as above: a LAN guest or dedicated
   server gets the vanilla click.
+- **Anvil wear:** a survival take wears the anvil by one stage (and a damaged anvil
+  breaks) with a configurable chance, `anvil_break_chance = 0.05` instead of vanilla's
+  0.12. A rename-only take (no right input; custom name changed or cleared) never wears
+  the anvil while `risk_free_anvil_renaming = true`; renaming together with a repair or
+  enchantment still wears it. Creative takes never wear the anvil. The take is handled on
+  the server side (singleplayer's integrated server and the same LAN/dedicated server
+  path); `anvil_rules_enabled = false` keeps vanilla wear.
 - **Configuration hot-reload:** settings are re-read about once a second, so rules can be
   switched off and on without restarting. `anvil_rules_enabled = false` makes every anvil
   hook a no-op and returns the anvil to vanilla behaviour. Leaving a world drops its
@@ -182,7 +189,7 @@ does; that is the engine's behaviour, not a mod defect.
    of their pinned Horizon build and run with the same access to your computer as the
    game.
 
-**Launcher version note (2026-12-21).** This mod contains 13 mixins and 2 modules. The
+**Launcher version note (2026-12-21).** This mod contains 15 mixins and 3 modules. The
 official Horizon launcher **0.2.110** installs it from GitHub, native-builds it and runs
 it (verified; see [Verification](#verification-020)); use 0.2.110 if you have it. The
 current launcher **0.2.111** cannot native-build a mod that contains mixins at the time of
@@ -227,7 +234,7 @@ defaults).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `anvil_rules_enabled` | `true` | Master switch for the Easy Anvils rules. `false` makes every anvil hook a no-op and the anvil behaves as vanilla; still hot-reloaded. |
+| `anvil_rules_enabled` | `true` | Master switch for the Easy Anvils rules. `false` makes every anvil hook a no-op, restores vanilla anvil wear (0.12, including renames) and leaves the anvil vanilla; still hot-reloaded. |
 | `prior_work_penalty` | `"limited"` | How working an item before changes later costs: `"limited"` (grows, capped per step; default cap gives 1, 3, 7, 11, 15, … after successive prior repairs), `"vanilla"` (doubles), `"none"`. |
 | `maximum_prior_work_penalty_increase` | `4` | Largest increase of the prior-work penalty per operation under `"limited"`. |
 | `rename_and_repair_costs` | `"fixed"` | How renames/repairs pay prior-work penalty: `"fixed"` (ignore it), `"limited"` (cap just below the limit), `"vanilla"`. |
@@ -241,8 +248,8 @@ defaults).
 | `repair_with_other_item_cost` | `2` | Cost for combining two items of the same kind for repair. |
 | `repair_with_other_item_bonus_durability` | `0.12` | Bonus durability fraction when combining two items. |
 | `anvil_repairing` | `true` | Right-click a damaged/chipped anvil with an iron block to repair one stage (integrated-server owner; creative does not consume the block). |
-| `anvil_break_chance` | `0.05` | **Not applied yet** (changing the anvil wear roll needs a native mixin). Kept for forward compatibility. |
-| `risk_free_anvil_renaming` | `true` | **Not applied yet** (needs a native mixin). Kept for forward compatibility. |
+| `anvil_break_chance` | `0.05` | Chance (0.0–1.0) that a survival anvil take wears the anvil a stage, or breaks a damaged one. Vanilla is 0.12; 0.0 never wears. `anvil_rules_enabled = false` keeps vanilla. |
+| `risk_free_anvil_renaming` | `true` | A rename-only take (no right input, custom name changed or cleared) never wears the anvil. Renaming with a repair/enchantment still wears it. |
 | `renaming_supports_formatting` | `true` | `§` formatting codes are kept in renamed items and `&` codes are converted to `§` (a Workstation Showcase extension to Easy Anvils' formatting support). |
 
 ## Compatibility
@@ -263,8 +270,8 @@ defaults).
   ring only counts the vanilla 5×5 ring two blocks out (ignoring a non-full block between)
   and adds facing chiseled bookshelves. Recommended: keep only one mod responsible for
   enchanting power.
-- **Other mods that use mixins on the same engine functions:** this mod patches 12
-  client functions (listed in [Development](#development)) and uses two injected
+- **Other mods that use mixins on the same engine functions:** this mod patches 14
+  client functions (listed in [Development](#development)) and uses three injected
   modules. Another mod that patches the same functions with mixins could conflict; no
   other mod was tested alongside it. Mods that only use hooks (for example Silly Moves,
   which poses the player model) are not expected to conflict.
@@ -315,9 +322,6 @@ this mod is an add-on for it.
 
 ## Limitations
 
-- **Not applied yet:** `anvil_break_chance` and `risk_free_anvil_renaming` have no
-  effect (changing the anvil's wear roll or making renames risk-free needs a native
-  mixin that was not written). The keys are accepted for forward compatibility.
 - **The anvil bonus rules, the free-rename refund and iron-block repair run for the
   integrated server's owner only** (singleplayer, and by the same owner check a LAN
   host; LAN play was not tested in the test sessions). They rely on the enchantment
@@ -353,8 +357,12 @@ this mod is an add-on for it.
   The refund is tied to the exact free-rename operation the mod priced; a vanilla rename
   on a LAN guest or dedicated server, or an operation whose price merely happens to be 1
   level, is not refunded.
-- **Anvil wear:** because `anvil_break_chance` and `risk_free_anvil_renaming` do not
-  apply, anvil wear follows vanilla, including renames.
+- **Anvil wear scope:** the configured break chance and risk-free renames run on the
+  server side of the take (singleplayer's integrated server and the same LAN/dedicated
+  server path; tested in singleplayer, LAN guests and dedicated servers were not run).
+  "Rename-only" means no right input and a changed or cleared custom name; a rename done
+  together with a repair or enchantment still uses `anvil_break_chance`. A remote
+  client's own wear prediction is not changed (the server's block update corrects it).
 - **Old saves and old entries:** entries written before the `dim` field was added (0.1.0
   or the early prototype) are treated as part of the current dimension: they render in
   the world and keep, restore and drop normally; the missing `dim` is filled in the next
@@ -395,14 +403,14 @@ this mod is an add-on for it.
   direct-builder message for `[[native.mixin]]` packages after writing the package.
   `cargo horizon-mod check` reports
   `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
-  exact-build-only. The package carries 13 mixins, 2 modules and the updated README and
+  exact-build-only. The package carries 15 mixins, 3 modules and the updated README and
   CHANGELOG. Its release asset size and SHA-256 are recorded on the release page and in
   the registry entry when published (this README is inside the package, so the hash
   cannot be written into it).
 - **Official launcher 0.2.110, Nightly `c666da0` (isolated home).** `native-build`
   a `native-c666da0-…` version (`route: prebuilt`, `left_out: []`,
   `horizon_mixins: 4b21053b491513f3991272cca1898e39889de06c`, mod
-  `workstation_showcase 0.2.0`), and the build log records **13 mixins patching 12
+  `workstation_showcase 0.2.0`), and the build log records **15 mixins patching 14
   functions** without rebuilding the game (about 20 s). No 0.2.111 run is possible while
   [horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626)
   is open (mixin packages).
@@ -521,12 +529,15 @@ from the official launcher.
   | `src/server.rs` | Injected module `workshow` in `lan_stations.rs`: chunk attachment, keep/restore/drop/watch, world rendering and re-roll handling |
   | `src/client.rs` | Injected module `magic_client` in `stations.rs`: re-roll button, lenient and chiseled bookshelf power, the server-side `bookcases` count |
   | `src/anvil_rules.rs` | Easy Anvils rules: cost model, free-rename refund ticket, `&` formatting, iron-block repair, hot-reloaded config, runtime enchantment snapshot and its lifecycle |
-  | `src/mixins/*.rs` | 13 helper bodies for the mixins below |
+  | `src/wear_config.rs` | Injected module `ws_config` in `native_configs.rs`: reads `anvil_break_chance`, `risk_free_anvil_renaming` and `anvil_rules_enabled` from the loaded server config for the anvil-wear mixins; holds the rename-only flag |
+  | `src/mixins/*.rs` | 15 helper bodies for the mixins below |
 
 - **Modules (`[[native.module]]`):** `workshow` → `horizon_client::game::lan_stations.rs`;
   `magic_client` → `horizon_client::game::blocks::stations.rs` (module path
-  `crate::game::stations::magic_client`).
-- **Mixins (`[[native.mixin]]`, 13):** `craft_keep` (HEAD `lan_crafting_removed`),
+  `crate::game::stations::magic_client`); `ws_config` →
+  `horizon_client::game::modding/native_configs.rs` (module path
+  `crate::game::native_configs::ws_config`).
+- **Mixins (`[[native.mixin]]`, 15):** `craft_keep` (HEAD `lan_crafting_removed`),
   `craft_open` (HEAD `lan_open_crafting`, cancellable), `station_keep` (HEAD
   `lan_station_closed`), `station_restore` (HEAD `lan_send_station_as`), `watch` (HEAD
   `guest_pickups`), `render` (HEAD `block_item_display_geometry`), `magic_draw` (HEAD

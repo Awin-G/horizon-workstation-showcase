@@ -86,10 +86,12 @@ repair_with_other_item_cost = 2
 repair_with_other_item_bonus_durability = 0.12
 # Allow repairing a damaged/chipped anvil with an iron block (one stage per block).
 anvil_repairing = true
-# Nominal anvil break chance. Not applied yet: changing Horizon's wear roll
-# needs a native mixin (see README); the value is kept for forward compatibility.
+# Chance (0.0-1.0) that a survival anvil take wears the anvil a stage (or breaks
+# a damaged one). Vanilla is 0.12; 0.0 never wears. `anvil_rules_enabled = false`
+# keeps vanilla.
 anvil_break_chance = 0.05
-# Renaming only never wears the anvil. Not applied yet (needs a native mixin).
+# A rename-only take (no right input) never wears the anvil. Renaming together
+# with a repair or enchantment still wears it as usual.
 risk_free_anvil_renaming = true
 # `&` formatting codes in renamed items become `§` codes.
 renaming_supports_formatting = true
@@ -362,8 +364,9 @@ fn parse_config(text: &str) -> Settings {
                     cfg.renaming_supports_formatting = v;
                 }
             }
-            // anvil_break_chance / risk_free_anvil_renaming are documented but
-            // need a native mixin; they are parsed nowhere on purpose.
+            // anvil_break_chance / risk_free_anvil_renaming are read from the
+            // server config by the wear override (`src/wear_config.rs`), not by
+            // this cost model; leave the settings alone here.
             _ => {}
         }
     }
@@ -1568,9 +1571,9 @@ this key is not an assignment
     }
 
     #[test]
-    fn config_unknown_and_unapplied_wear_keys_are_ignored() {
-        // `anvil_break_chance` / `risk_free_anvil_renaming` are documented in the
-        // default file but not applied; parsing must leave the settings alone.
+    fn wear_keys_are_read_by_the_wear_override_not_the_cost_model() {
+        // `anvil_break_chance` / `risk_free_anvil_renaming` are read from the
+        // server config by `wear_config.rs`; the cost-model settings stay alone.
         let cfg = parse_config(
             r#"
 anvil_break_chance = 0.12
