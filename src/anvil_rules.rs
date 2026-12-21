@@ -812,21 +812,36 @@ fn clean_patch(patch: &mut Compound) {
 // table in the package (`enchant_data.rs`). The package must not ship game
 // data, so the same facts are read from the running game instead:
 //
-// * `host.enchantments()` (client host API) lists every registered
-//   enchantment with its `max_level` and `anvil_cost`;
-// * `host.enchantment_supports(id, item)` (client host API) answers
+// * `Game::enchantments()` lists every registered enchantment with its
+//   `max_level` and `anvil_cost`;
+// * `Game::enchantment_supports(id, item)` answers
 //   `Enchantment.isSupportedItem` for an item key.
 //
-// Both are client-only (`ItemsClientHost`, `#[access(ClientSetup)]`), while
-// the anvil hook runs on the integrated server in single player. The client
-// and the integrated server share one process, so the client snapshots the
-// registry in `client_setup` / `client_tick_pre` / `tags_updated` and the
-// server-side hook reads the snapshot back. `ItemKey` is a process-local
-// registry slot, so the cached item keys mean the same thing on both sides.
-// A dedicated server runs no client hook: the snapshot stays empty, the
-// hooks leave vanilla's result and cost alone, and the client applies the
-// same rule (`INTEGRATED_SERVER`) so it does not predict a bonus the server
-// will not grant.
+// The host API only exposes these on the client (`ItemsClientHost`,
+// `#[access(ClientSetup)]`), while the anvil hook runs on the server in
+// single player and on LAN/dedicated servers. The mod therefore keeps two
+// snapshots of the same registry facts:
+//
+// * the **client** snapshot (`RUNTIME_ENCHANTS`), built in `client_setup` /
+//   `client_tick_pre` / `tags_updated`, which the client-side prediction
+//   reads;
+// * the **server** snapshot (`SERVER_ENCHANTS`), built from the server game's
+//   own tables at the start of `station_changed` and `lan_station_created`
+//   (the injected `refresh_server_facts` helper calls
+//   [`refresh_server_enchantments`]), which the `HostSide::Server` anvil hook
+//   reads.
+//
+// The server game's `item_enchantments()` / `items()` come from its
+// `world_tables`; a singleplayer `/reload` replaces them, while the owner
+// client keeps its login-time synced facts (Horizon does not resync
+// data-driven enchantment definitions to the singleplayer client). Reading
+// the server snapshot on the server side is what makes the anvil model follow
+// `/reload`. `ItemKey` is a process-local registry slot, so the cached item
+// keys mean the same thing on both sides.
+//
+// The anvil bonus itself still runs only for the singleplayer owner on the
+// integrated server (`eligible` in `anvil_update`); the snapshots only change
+// where the facts come from.
 
 #[derive(Clone, Copy)]
 struct EnchantFacts {
@@ -881,6 +896,98 @@ fn runtime_enchantments() -> Option<Arc<RuntimeEnchantments>> {
 fn clear_runtime_enchantments() {
     if let Ok(mut slot) = RUNTIME_ENCHANTS.lock() {
         *slot = None;
+    }
+}
+
+/// The server's own snapshot of the same facts: the integrated/dedicated
+/// server game's `item_enchantments()` / `items()` (that game's `remote` is
+/// `None`). Rebuilt from the server tables at the start of `station_changed`
+/// and `lan_station_created`, before the anvil result is computed.
+static SERVER_ENCHANTS: Mutex<Option<Arc<RuntimeEnchantments>>> = Mutex::new(None);
+/// Whether a server data load happened since `SERVER_ENCHANTS` was built
+/// (`TagsUpdateCause::ServerDataLoad`: world start or `/reload`). The
+/// `(id, max_level, anvil_cost)` signature cannot see a changed
+/// `supported_items` set, so the next server refresh rebuilds while stale.
+static SERVER_SNAPSHOT_DIRTY: AtomicBool = AtomicBool::new(true);
+
+fn mark_server_snapshot_dirty() {
+    SERVER_SNAPSHOT_DIRTY.store(true, Ordering::Release);
+}
+
+fn server_enchantments() -> Option<Arc<RuntimeEnchantments>> {
+    SERVER_ENCHANTS.lock().ok().and_then(|slot| slot.clone())
+}
+
+fn clear_server_enchantments() {
+    if let Ok(mut slot) = SERVER_ENCHANTS.lock() {
+        *slot = None;
+    }
+    mark_server_snapshot_dirty();
+}
+
+/// Whether the server snapshot is missing or stale for the registry `infos`
+/// describes: a different `(id, max_level, anvil_cost)` signature, or a server
+/// data load (`/reload`) since the last build. An empty signature is never
+/// stale: a transient unreadable registry must not replace a good snapshot.
+pub fn server_snapshot_stale(infos: &[EnchantmentInfo]) -> bool {
+    let signature = runtime_signature(infos);
+    !signature.is_empty() && server_snapshot_needs_rebuild(&signature)
+}
+
+fn server_snapshot_needs_rebuild(signature: &[(String, u32, u32)]) -> bool {
+    SERVER_SNAPSHOT_DIRTY.load(Ordering::Acquire)
+        || SERVER_ENCHANTS
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|table| table.signature != signature))
+            .unwrap_or(true)
+}
+
+/// Rebuilds the server-side snapshot from the server game's registries.
+/// `supported` holds, for each `minecraft:` enchantment id, the items the
+/// server's current `item_enchantments()` accepts (`Enchantment.isSupportedItem`);
+/// non-`minecraft:` ids are ignored, as in the client snapshot. A no-op while
+/// the signature is unchanged and no server data load was announced since the
+/// last build (the injected helper checks [`server_snapshot_stale`] before
+/// collecting the item cross-product).
+pub fn refresh_server_enchantments(
+    infos: &[EnchantmentInfo],
+    supported: &[(String, Vec<ItemKey>)],
+) {
+    let signature = runtime_signature(infos);
+    if signature.is_empty() || !server_snapshot_needs_rebuild(&signature) {
+        return;
+    }
+    // Consume the data-load notice; if the snapshot cannot be stored, keep it
+    // pending so the next refresh retries (as `client_tick_pre` does).
+    let dirty = SERVER_SNAPSHOT_DIRTY.swap(false, Ordering::AcqRel);
+    let mut facts = HashMap::with_capacity(signature.len());
+    for info in infos {
+        if !info.id.starts_with("minecraft:") {
+            continue;
+        }
+        facts.insert(
+            info.id.clone(),
+            EnchantFacts {
+                max_level: info.max_level,
+                anvil_cost: info.anvil_cost,
+            },
+        );
+    }
+    let supported = supported
+        .iter()
+        .filter(|(id, _)| id.starts_with("minecraft:"))
+        .map(|(id, items)| (id.clone(), items.iter().copied().collect()))
+        .collect();
+    let table = RuntimeEnchantments {
+        signature,
+        facts,
+        supported,
+    };
+    match SERVER_ENCHANTS.lock() {
+        Ok(mut slot) => *slot = Some(Arc::new(table)),
+        Err(_) if dirty => mark_server_snapshot_dirty(),
+        Err(_) => {}
     }
 }
 
@@ -996,14 +1103,25 @@ pub(crate) fn client_tick_pre(host: &mut dyn ClientHost, _: &mut ClientTickPreEv
 /// the snapshot is marked stale here and rebuilt on the next `client_tick_pre`
 /// (when its signature changes, or unconditionally while stale, which covers
 /// a data pack changing only an enchantment's `supported_items`).
+///
+/// On the server the same notice means the server's own tables were (re)loaded
+/// (world start, or `/reload` in play): mark the server snapshot stale so the
+/// next `station_changed` / `lan_station_created` refresh rebuilds it from
+/// them, even when the signature is unchanged.
 pub(crate) fn tags_updated(host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
-    let HostSide::Client(_) = host else {
-        return;
+    match host {
+        HostSide::Server(_) => {
+            if matches!(event.cause, TagsUpdateCause::ServerDataLoad { .. }) {
+                mark_server_snapshot_dirty();
+            }
+        }
+        HostSide::Client(_) => {
+            mark_snapshot_dirty();
+            if let TagsUpdateCause::ClientPacketReceived { integrated_server } = event.cause {
+                INTEGRATED_SERVER.store(integrated_server, Ordering::Relaxed);
+            }
+        }
     };
-    mark_snapshot_dirty();
-    if let TagsUpdateCause::ClientPacketReceived { integrated_server } = event.cause {
-        INTEGRATED_SERVER.store(integrated_server, Ordering::Relaxed);
-    }
 }
 
 /// `client_player_logging_out`: the client is leaving its world or server.
@@ -1015,6 +1133,7 @@ pub(crate) fn client_logged_out() {
     INTEGRATED_SERVER.store(false, Ordering::Relaxed);
     SNAPSHOT_DIRTY.store(false, Ordering::Release);
     clear_runtime_enchantments();
+    clear_server_enchantments();
     clear_free_rename();
 }
 
@@ -1332,6 +1451,7 @@ pub(crate) fn config_unloading(_: &mut dyn ServerHost, event: &mut ConfigUnloadi
     }
     clear_free_rename();
     clear_runtime_enchantments();
+    clear_server_enchantments();
 }
 
 /// Recomputes the anvil result and cost on the server. `anvil_update` runs
@@ -1385,12 +1505,21 @@ pub(crate) fn anvil_update(host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>)
         }
         return Flow::Continue;
     }
-    let Some(table) = runtime_enchantments() else {
+    // The server's own registries are the source on the server side: a
+    // singleplayer `/reload` replaces them, while the owner client keeps its
+    // login-time facts. The client side (the integrated-owner prediction)
+    // keeps the client snapshot built in `client_tick_pre`.
+    let table = if server.is_some() {
+        server_enchantments()
+    } else {
+        runtime_enchantments()
+    };
+    let Some(table) = table else {
         if let Some(server) = &server {
             log_line(
                 *server,
                 &format!(
-                    "[anvil] pos={:?} left={} skipped: runtime enchantment snapshot unavailable; vanilla stays",
+                    "[anvil] pos={:?} left={} skipped: enchantment snapshot unavailable; vanilla stays",
                     event.pos,
                     describe(host_ref, &event.update.left),
                 ),
@@ -1688,6 +1817,12 @@ fn repaired_block(state: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serializes the tests that touch the process-wide snapshot state:
+    /// `session_state_flags_ticket_and_logout_are_consistent` clears both
+    /// snapshots through `client_logged_out` (and the server snapshot test
+    /// must not observe that mid-run).
+    static SESSION_STATE_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn default_config_parses_to_default_settings() {
@@ -2218,6 +2353,109 @@ some_future_key = "value"
         assert_eq!(price_free_rename(-1, true, true), (-1, false));
     }
 
+    fn sample_server_infos(sharpness_max: u32) -> Vec<EnchantmentInfo> {
+        vec![
+            EnchantmentInfo::new(
+                "minecraft:sharpness".into(),
+                sharpness_max,
+                10,
+                1,
+                false,
+                Text::literal("Sharpness"),
+            ),
+            EnchantmentInfo::new(
+                "othermod:sparkle".into(),
+                3,
+                2,
+                4,
+                false,
+                Text::literal("Sparkle"),
+            ),
+        ]
+    }
+
+    #[test]
+    fn server_snapshot_builds_skips_rebuilds_and_keeps_a_good_snapshot() {
+        // Serialized with the session-state test, which clears both snapshots
+        // through `client_logged_out`; start clean.
+        let _guard = SESSION_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_server_enchantments();
+        let infos = sample_server_infos(5);
+        // The injected server helper passes one accepted-item list per
+        // `minecraft:` enchantment. A non-`minecraft:` id in either list is
+        // ignored, as in the client snapshot. (`ItemKey` values cannot be
+        // built without the game, so the accepted sets are empty here; the
+        // anvil model's use of `supports` is covered by the runtime checks.)
+        let supported = vec![
+            ("minecraft:sharpness".to_string(), Vec::new()),
+            ("minecraft:mending".to_string(), Vec::new()),
+            ("othermod:sparkle".to_string(), Vec::new()),
+        ];
+        assert!(server_snapshot_stale(&infos));
+        refresh_server_enchantments(&infos, &supported);
+        let first = server_enchantments().expect("server snapshot built");
+        assert_eq!(
+            first.signature,
+            vec![("minecraft:sharpness".to_string(), 5, 1)]
+        );
+        assert_eq!(first.facts.len(), 1);
+        assert_eq!(first.facts["minecraft:sharpness"].max_level, 5);
+        assert_eq!(first.facts["minecraft:sharpness"].anvil_cost, 1);
+        assert!(!first.facts.contains_key("othermod:sparkle"));
+        assert!(first.supported.contains_key("minecraft:sharpness"));
+        assert!(first.supported.contains_key("minecraft:mending"));
+        assert!(!first.supported.contains_key("othermod:sparkle"));
+
+        // Same signature and no data load: not stale, and a refresh keeps the
+        // existing snapshot instead of rebuilding it.
+        assert!(!server_snapshot_stale(&infos));
+        refresh_server_enchantments(&infos, &supported);
+        assert!(Arc::ptr_eq(&first, &server_enchantments().unwrap()));
+
+        // A changed signature ((id, max_level, anvil_cost)) rebuilds without a
+        // data-load notice.
+        let changed = sample_server_infos(4);
+        assert!(server_snapshot_stale(&changed));
+        refresh_server_enchantments(&changed, &supported);
+        let rebuilt = server_enchantments().unwrap();
+        assert!(!Arc::ptr_eq(&first, &rebuilt));
+        assert_eq!(rebuilt.facts["minecraft:sharpness"].max_level, 4);
+
+        // A data load (`ServerDataLoad`: world start or `/reload`) with the
+        // same signature (a data pack changing only `supported_items`) marks
+        // the snapshot stale, and the next refresh rebuilds it.
+        refresh_server_enchantments(&changed, &supported);
+        let before_load = server_enchantments().unwrap();
+        assert!(!server_snapshot_stale(&changed));
+        mark_server_snapshot_dirty();
+        assert!(server_snapshot_stale(&changed));
+        refresh_server_enchantments(&changed, &supported);
+        let after_load = server_enchantments().unwrap();
+        assert!(!Arc::ptr_eq(&before_load, &after_load));
+        assert!(!server_snapshot_stale(&changed));
+
+        // An unreadable/empty registry (or one with no `minecraft:`
+        // enchantment) is never stale and never replaces a good snapshot.
+        let othermod = [EnchantmentInfo::new(
+            "othermod:sparkle".into(),
+            3,
+            2,
+            4,
+            false,
+            Text::literal("Sparkle"),
+        )];
+        assert!(!server_snapshot_stale(&[]));
+        assert!(!server_snapshot_stale(&othermod));
+        refresh_server_enchantments(&[], &[]);
+        refresh_server_enchantments(&othermod, &[]);
+        assert!(Arc::ptr_eq(&after_load, &server_enchantments().unwrap()));
+
+        // Clearing drops the snapshot and marks the next registry stale.
+        clear_server_enchantments();
+        assert!(server_enchantments().is_none());
+        assert!(server_snapshot_stale(&changed));
+    }
+
     fn sample_ticket() -> FreeRenameTicket {
         FreeRenameTicket {
             player: 7,
@@ -2233,7 +2471,9 @@ some_future_key = "value"
 
     #[test]
     fn session_state_flags_ticket_and_logout_are_consistent() {
-        // Only this test touches these process-wide helpers; start clean.
+        // Serialized with the server snapshot test; only these two tests touch
+        // the process-wide session state. Start clean.
+        let _guard = SESSION_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear_free_rename();
         let _ = take_snapshot_dirty();
         assert!(!take_snapshot_dirty());
@@ -2307,6 +2547,17 @@ some_future_key = "value"
         if let Ok(mut slot) = RUNTIME_ENCHANTS.lock() {
             *slot = Some(Arc::new(table));
         }
+        // The server snapshot is per-world too: a data-load notice + a built
+        // snapshot must both go away when the client leaves the world.
+        let server_table = RuntimeEnchantments {
+            signature: Vec::new(),
+            facts: HashMap::new(),
+            supported: HashMap::new(),
+        };
+        if let Ok(mut slot) = SERVER_ENCHANTS.lock() {
+            *slot = Some(Arc::new(server_table));
+        }
+        SERVER_SNAPSHOT_DIRTY.store(false, Ordering::Release);
         INTEGRATED_SERVER.store(true, Ordering::Relaxed);
         mark_snapshot_dirty();
         record_free_rename(ticket.clone());
@@ -2314,6 +2565,8 @@ some_future_key = "value"
         assert!(!INTEGRATED_SERVER.load(Ordering::Relaxed));
         assert!(!take_snapshot_dirty());
         assert!(runtime_enchantments().is_none());
+        assert!(server_enchantments().is_none());
+        assert!(SERVER_SNAPSHOT_DIRTY.load(Ordering::Acquire));
         assert!(!take_matching_free_rename(&ticket));
     }
 

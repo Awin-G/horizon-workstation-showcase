@@ -48,6 +48,33 @@ and notes are unchanged and are not re-issued.
   `dedicated_reroll_catalyst` third slot, `rerolling_takes_enchantment_levels`,
   `max_enchanting_power`, client rendering options).
 
+### Fixed
+
+- **Singleplayer `/reload` server-side anvil model (server facts bridge):** the
+  `HostSide::Server` anvil hook now reads a server-side enchantment snapshot built from
+  the server game's own tables (`Game::enchantments()` / `item_ids()` / `item_key()` /
+  `enchantment_supports()` through the injected `magic_client` helper
+  `refresh_server_facts`) instead of the client snapshot. The snapshot is refreshed at
+  the start of `station_changed` and `lan_station_created` (both are needed: the owner's
+  clicks go through the latter), rebuilt when a `ServerDataLoad` notice (`/reload`, world
+  start) marks it stale, and dropped on logout/config unload. After a data pack change
+  to `supported_items` + `/reload`, the server model follows the server's tables
+  (`[anvil] … vanilla_out=false -> model=none`); before, it kept the login-time facts.
+  The client-side prediction keeps the client snapshot; the owner client's stale facts
+  still make its own result display show the pre-reload result (Horizon does not resync
+  data-driven enchantment definitions to the singleplayer client; ghost result, not
+  takeable) — see Known issues and README Limitations.
+- **Two new HEAD mixins on existing functions:** `server_facts` (`station_changed`) and
+  `server_facts_created` (`lan_station_created`); no new module, no new target. The
+  package now has **19 mixins patching 17 functions**, 3 modules. The `eligible` gate
+  (singleplayer owner only), refunds, iron-block repair, wear and `&` formatting are
+  unchanged; LAN guest/dedicated rules are not enabled.
+- **`server_snapshot_builds_skips_rebuilds_and_keeps_a_good_snapshot`** unit test (**24**
+  total): first build, `minecraft:`-only filter, unchanged-signature skip (the same
+  snapshot Arc), signature rebuild, `ServerDataLoad` dirty rebuild, empty/unreadable
+  registry keeping a good snapshot, and clearing; the logout test also covers dropping
+  the server snapshot.
+
 ### Changed
 
 - Version **0.4.0** in `Cargo.toml`, `Cargo.lock` and `horizon-mod.toml`.
@@ -57,8 +84,11 @@ and notes are unchanged and are not re-issued.
 - `anvil-log.txt` path comment in `src/anvil_rules.rs` corrected to
   `horizon-mod-data/workstation_showcase/anvil-log.txt`; `magic_power` / `magic_chiseled`
   / `magic_reroll` comments describe the configured behaviour.
-- **No new mixins or functions:** still **17 mixins patching 16 client functions**,
-  3 modules, same pinned Nightly/Mixins.
+- **Easy Magic itself adds no mixins or functions:** the five keys and `easy_magic()`
+  reuse the existing 17 mixins / 16 functions and 3 modules. The server-facts follow-up
+  adds two HEAD mixins on existing targets (`server_facts` on `station_changed`,
+  `server_facts_created` on `lan_station_created`), bringing 0.4.0 to **19 mixins
+  patching 17 functions**; same pinned Nightly/Mixins.
 
 ### Verified
 
@@ -72,9 +102,27 @@ and notes are unchanged and are not re-issued.
   restores the button/tooltip and re-roll. `lenient=false` gives `bookcases = 3` vs
   `4`; chiseled `FACING/ALL/NONE` gives `4/5/2` (with the non-facing 3-book shelf), and
   restoring `FACING` returns `4`.
-- 23 unit tests, `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo horizon-mod build` + `check`, and official 0.2.110 native build
-  (17 mixins / 16 functions) all pass.
+- **Server-facts follow-up (0.2.110, fresh env `r9-facts-impl-env`, world `r9facts4`):**
+  a fresh env with the follow-up package built `native-c666da0-…` with **19 mixins
+  patching 17 functions** (16 s) and `left_out: []`. Default regression (no data pack):
+  sword + sharpness-I book → cost 1, `[anvil] … vanilla_out=true -> model=out=… cost=1`,
+  take gives the enchanted sword and 30 → 29 levels; `&aImpl` rename → `钻石剑§aImpl`,
+  cost 1, level 30 → 30, `[craft] free rename refunded 1 level`; iron block on
+  `damaged_anvil` → `chipped_anvil`, block 2 → 1, `[repair] … consumed=1
+  creative=false`. Data pack (`enchantable/sharp_weapon` replaced with
+  `["minecraft:stick"]`) + `/reload`: **still-open path** (book taken and put back)
+  `[anvil] … vanilla_cost=0 vanilla_out=false -> model=none`; **close + reopen path**
+  both lines `vanilla_cost=0 vanilla_out=false -> model=none` (before `/reload`:
+  `vanilla_cost=1 vanilla_out=true -> model=out=… sharpness 1 … cost=1`). Client ghost:
+  the menu still shows the pre-reload result and clicking 650 takes nothing (no
+  duplication/loss, no new `[anvil]` line); with `anvil_rules_enabled = false` the same
+  ghost result appears and nothing is taken, so it is the client's stale facts. Re-entry
+  with the data pack present: server `vanilla_out=false -> model=none`, menu still the
+  ghost result. No panic/FATAL/ERROR; sessions quit rc=0.
+- 24 unit tests, `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo horizon-mod build` + `check`, the 0.4.0 Easy Magic native build (17 mixins /
+  16 functions) and the server-facts follow-up native build (19 mixins / 17 functions)
+  all pass.
 
 ### Known issues and limits
 
@@ -97,9 +145,16 @@ and notes are unchanged and are not re-issued.
 - `lenient_bookshelves = true` still replaces the vanilla transmitter/enchant-power
   path and does not honour modded power providers (unchanged from 0.3.0); with `false`
   the vanilla engine count runs.
-- The 0.3.0 known limits for `§`-name scope, singleplayer `/reload` `supported_items`,
-  portable stations and the anvil log's per-keystroke I/O remain; `log_anvil_operations`
-  still defaults to `true`.
+- **Singleplayer `/reload` and `supported_items` (owner client display):** the
+  server-side anvil model now follows `/reload` (server facts bridge, above), but the
+  owner client's own facts stay at their login-time values (for a tag-only
+  `supported_items` override, reopening the world does not refresh them either), so the
+  anvil screen can show a pre-reload result that the server refuses to take; nothing is
+  duplicated or lost. This is Horizon's client-side limit, reproducible with the mod's
+  rules off; the server's model matches vanilla's server-side registry. LAN/dedicated
+  `/reload` refreshes were not run (the bonus gate is still the singleplayer owner).
+- The 0.3.0 known limits for `§`-name scope, portable stations and the anvil log's
+  per-keystroke I/O remain; `log_anvil_operations` still defaults to `true`.
 
 ## 0.3.0 — 2026-12-22
 

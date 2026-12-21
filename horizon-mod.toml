@@ -261,3 +261,25 @@ bindings = [
   { name = "game", ty = "&Game<'_>", value = "&*self" },
   { name = "pos", ty = "[i32; 3]", value = "pos" },
 ]
+
+# The anvil cost model reads enchantment facts from the server's own tables on
+# the server side (`ServerHost` has no facts API yet); a singleplayer `/reload`
+# rebuilds the server tables but not the owner client's synced facts. Refresh
+# the server snapshot at the start of `station_changed` (a station opens, or
+# its inputs change on the local path) ...
+[[native.mixin]]
+id = "server_facts"
+kind = "HEAD"
+target = "horizon_client::game::stations::Game<'_>::station_changed"
+helper = "src/mixins/server_facts.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+# ... and at the start of `lan_station_created`, the owner/LAN station click
+# path, which does not go through `station_changed` on the server. Both run
+# before the body asks the mods (`anvil_update`).
+[[native.mixin]]
+id = "server_facts_created"
+kind = "HEAD"
+target = "horizon_client::game::lan_stations::Game<'_>::lan_station_created"
+helper = "src/mixins/server_facts_created.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]

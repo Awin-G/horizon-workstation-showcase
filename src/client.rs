@@ -325,3 +325,42 @@ pub(crate) fn refresh_remote_bookcases(game: &mut Game<'_>) {
         s.bookcases = bookcases;
     }
 }
+
+/// Rebuilds the server-side anvil snapshot from the server game's own
+/// registries: `Game::enchantments()`, `item_ids()`, `item_key()` and
+/// `enchantment_supports()` read the server's current tables, which `/reload`
+/// replaces. The client game (`remote` Some) is skipped: its prediction keeps
+/// the client snapshot built by `client_tick_pre`.
+///
+/// Called at the start of `station_changed` (a station opens, or its inputs
+/// change on the local path) and of `lan_station_created` (the owner/LAN
+/// station click path, which does not go through `station_changed` on the
+/// server), both before the body asks the mods (`anvil_update`). The item
+/// cross-product is only collected when the snapshot is actually stale.
+pub(crate) fn refresh_server_facts(game: &Game<'_>) {
+    if game.remote.is_some() {
+        return;
+    }
+    let infos = game.enchantments();
+    if !mod_workstation_showcase::server_snapshot_stale(&infos) {
+        return;
+    }
+    let items: Vec<mod_api::ItemKey> = game
+        .item_ids()
+        .iter()
+        .filter_map(|id| game.item_key(id))
+        .collect();
+    let supported: Vec<(String, Vec<mod_api::ItemKey>)> = infos
+        .iter()
+        .filter(|info| info.id.starts_with("minecraft:"))
+        .map(|info| {
+            let accepted = items
+                .iter()
+                .copied()
+                .filter(|item| game.enchantment_supports(&info.id, *item))
+                .collect();
+            (info.id.clone(), accepted)
+        })
+        .collect();
+    mod_workstation_showcase::refresh_server_enchantments(&infos, &supported);
+}

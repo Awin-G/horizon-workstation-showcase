@@ -219,7 +219,7 @@ does; that is the engine's behaviour, not a mod defect.
    of their pinned Horizon build and run with the same access to your computer as the
    game.
 
-**Launcher version note (2026-12-21).** This mod contains 17 mixins and 3 modules. The
+**Launcher version note (2026-12-21).** This mod contains 19 mixins and 3 modules. The
 official Horizon launcher **0.2.110** installs it from GitHub, native-builds it and runs
 it (verified; see [Verification](#verification-030)); use 0.2.110 if you have it. The
 current launcher **0.2.111** cannot native-build a mod that contains mixins at the time of
@@ -445,19 +445,33 @@ this mod is an add-on for it.
   attachments from the archived prototypes.
 - **Data-pack changes and the anvil facts:** the snapshot is rebuilt whenever a tags
   update arrives (joining a server, `/reload`), so a remote client sees item-tag changes
-  that alter `enchantment_supports`. In singleplayer, Horizon's client-side
-  `enchantment_supports` reads the prepared base resources (and `/reload` does not
-  resync data-driven enchantment definitions to the client), so a world data pack that
-  changes an enchantment's `supported_items` is not reflected in the mod's cost model
-  even after `/reload` or reopening the world; vanilla's result follows the server's
-  registry. This is an engine/API limit, not a cached-table bug.
+  that alter `enchantment_supports`. The server-side anvil hook reads a **server**
+  enchantment snapshot built from the server's own tables (the same facts the anvil
+  result is computed from: `Game::enchantments()` / `enchantment_supports()` on the
+  server game), refreshed at the start of `station_changed` and `lan_station_created` and
+  marked stale by the server's `ServerDataLoad` notice (`/reload`, world start). A
+  singleplayer `/reload` that changes `supported_items` is therefore followed by the
+  server's cost model: the model agrees with the server's registry
+  (`[anvil] … vanilla_out=false -> model=none` when vanilla also rejects the merge).
+  The owner client's own facts are **not** resynced by singleplayer `/reload` (and for a
+  tag-only `supported_items` override, not by reopening the world either): Horizon's
+  client `enchantment_supports` reads the prepared base resources. The client-side
+  result display and prediction can therefore still show the pre-reload result, which
+  the server refuses to take (nothing is taken, duplicated or lost). That stale client
+  display is an engine/API limit (it reproduces with the mod's rules disabled and is
+  tracked upstream), not a cached-table bug in the mod.
 - **Dropping on `/setblock` or explosions** is handled by a tick-based watch: it runs
   once the chunk is loaded and a player ticks, so a removed block's items may drop on
   the next tick rather than instantly. Unloaded chunks keep their entries until loaded.
 - **Dimension switching while a station is open:** if a screen is still open when the
   player changes dimension, the items go back to the inventory and the station is
   cleared — nothing is lost or duplicated. Normal closing/reopening and restarts pass.
-- **Not tested in 0.4.0:** LAN guests with a non-default host Easy Magic config (the
+- **Not tested in 0.4.0:** the server-facts refresh on LAN guests and dedicated servers
+  (`lan_station_created` is the same owner/LAN click path; the eligibility gate is still
+  the singleplayer owner, so the bonus rules themselves do not run there), a singleplayer
+  `/reload` that *adds* support for an item the client thinks unsupported (the mirror
+  image of the stale client display), a data pack overriding an enchantment JSON
+  directly instead of a `#tag`, LAN guests with a non-default host Easy Magic config (the
   default LAN path was verified for 0.3.0), dedicated servers, a guest clicking the
   re-roll button while the host has `reroll_enchantments = false` (the server branch is
   compiled and the client hides the button on the host; the server rejection was not
@@ -482,19 +496,50 @@ this mod is an add-on for it.
   direct-builder message for `[[native.mixin]]` packages after writing the package);
   `cargo horizon-mod check` reports
   `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
-  exact-build-only. The package carries **17 mixins, 3 modules** (no new mixin target in
-  0.4.0), the updated README, NOTICE, LICENSE and sources (the CHANGELOG is
-  repository-only). Its release asset size and SHA-256 are
+  exact-build-only. The package carries **19 mixins, 3 modules** (the server-facts
+  follow-up adds two HEAD mixins on existing targets), the updated README, NOTICE,
+  LICENSE and sources (the CHANGELOG is repository-only). Its release asset size and SHA-256 are
   recorded on the release page and in the registry entry when published (this README is
   inside the package, so the hash cannot be written into it).
-- **Official launcher 0.2.110, Nightly `c666da0` (fresh isolated env).** A fresh
-  `r9-ws-env` (seeded from the 0.2.110 baseline env, world `r7qa` copied from the 0.3.0
-  test world) with the 0.4.0 `.hmod` installed selected a `native-c666da0-…` version
-  (`route: prebuilt`, `left_out: []`, `horizon_mixins:
-  4b21053b491513f3991272cca1898e39889de06c`, mod `workstation_showcase 0.4.0`), and the
-  build log records **17 mixins patching 16 functions** without rebuilding the game.
-  The generated `config/workstation_showcase-server.toml` contains the five new keys at
-  their defaults (true / 1 / 5 / true / `"FACING"`).
+- **Official launcher 0.2.110, Nightly `c666da0` (fresh isolated env, Easy Magic baseline
+  `8299e68b`).** A fresh `r9-ws-env` (seeded from the 0.2.110 baseline env, world `r7qa`
+  copied from the 0.3.0 test world) with the Easy Magic baseline `.hmod` installed
+  selected a `native-c666da0-…` version (`route: prebuilt`, `left_out: []`,
+  `horizon_mixins: 4b21053b491513f3991272cca1898e39889de06c`, mod
+  `workstation_showcase 0.4.0`), and the build log records **17 mixins patching 16
+  functions** without rebuilding the game. The generated
+  `config/workstation_showcase-server.toml` contains the five new keys at their defaults
+  (true / 1 / 5 / true / `"FACING"`).
+- **Server-facts follow-up (official 0.2.110, Nightly `c666da0`, fresh `r9-facts-impl-env`).**
+  A fresh env with the follow-up package selected a `native-c666da0-…` version
+  (`route: prebuilt`, `left_out: []`, same `horizon`/`horizon_mixins` pins) and the build
+  log records **19 mixins patching 17 functions** without rebuilding the game (the new
+  `server_facts` HEAD on `station_changed` and `server_facts_created` HEAD on
+  `lan_station_created`). Singleplayer world `r9facts4`, anvil at `(-31, 64, 50)`:
+  - *Default regression, no data pack*: a diamond sword + sharpness-I enchanted book gave
+    `650 = minecraft:diamond_sword [sharpness 1]`, cost 1, `[anvil] … vanilla_out=true ->
+    model=out=… cost=1 … applied out=true xp_cost=1`, and taking it gave the enchanted
+    sword and 30 → 29 levels; `&aImpl` rename gave `钻石剑§aImpl` at cost 1, level 30 → 30
+    and `[craft] free rename refunded 1 level`; an iron block on a `damaged_anvil` gave
+    `chipped_anvil`, iron block 2 → 1 and `[repair] … consumed=1 creative=false`.
+  - *Data pack + `/reload`*: a world data pack overriding
+    `minecraft:enchantable/sharp_weapon` with `{"replace": true, "values":
+    ["minecraft:stick"]}` was added while the world ran, then `/reload`
+    (`重新加载中！`). **Still-open path** (book taken and put back without closing):
+    `[anvil] … vanilla_cost=0 vanilla_out=false -> model=none` for the book state.
+    **Close + reopen path** (kept items restored): both `[anvil]` lines read
+    `vanilla_cost=0 vanilla_out=false -> model=none`. Before `/reload` the same setup
+    read `vanilla_cost=1 vanilla_out=true -> model=out=… sharpness 1 … cost=1`.
+  - *Client ghost (known Horizon limit)*: after `/reload` the menu still showed the
+    pre-reload result (`650 = diamond_sword [sharpness 1]`); clicking 650 took nothing
+    (inventory empty, carried empty, level unchanged, no new `[anvil]` line) — no
+    duplication or loss. With `anvil_rules_enabled = false` the same ghost result was
+    shown and the take did nothing (`anvil-log.txt` did not grow), so the ghost display
+    comes from the client's stale facts, not from the mod's model. Re-entering the world
+    with the data pack present: the server logged `vanilla_out=false -> model=none` at
+    open while the menu still showed the ghost result (client facts unchanged for a
+    tag-only override).
+  - No panic/FATAL/ERROR in the client logs; sessions quit with rc=0.
 - **In-game checks (singleplayer integrated server; default config first).**
   - *Default regression*: at an enchanting table with two bookshelves (one blocked by a
     stone slab, one open) and a facing chiseled bookshelf holding 6 books,
@@ -529,12 +574,16 @@ this mod is an add-on for it.
     verified for 0.3.0), a remote guest's click while the host has `reroll_enchantments =
     false`, dedicated servers, and the 0.3.0 `§`-name/wear/iron-block/old-`dim` paths
     (unchanged code; 0.3.0 evidence applies).
-- **Local checks.** `cargo test` runs **23 unit tests** (all pass), adding
+- **Local checks.** `cargo test` runs **24 unit tests** (all pass). 0.4.0 adds
   `easy_magic_config_defaults_old_files_and_ranges` (defaults, old/empty config, flat and
   sectioned keys, unknown keys, invalid/repeated values, clamps, enum spellings) and
   `reroll_affordability_covers_zero_cost_and_disabled` (catalyst 0/1/2, XP 0/5/10,
-  creative, both zero, disabled). `cargo fmt -- --check` and `cargo clippy --all-targets
-  -- -D warnings` pass.
+  creative, both zero, disabled), plus
+  `server_snapshot_builds_skips_rebuilds_and_keeps_a_good_snapshot` (first build,
+  `minecraft:`-only filter, unchanged-signature skip, signature rebuild, `ServerDataLoad`
+  dirty rebuild, empty/unreadable registry keeping a good snapshot, clearing). The
+  `client_logged_out` test also covers dropping the server snapshot. `cargo fmt --
+  --check` and `cargo clippy --all-targets -- -D warnings` pass.
 - **0.1.0 / 0.2.0 / 0.3.0 releases are historical.** Their assets and published notes are
   not changed or re-issued; the sections below keep their publication-time evidence.
 
@@ -726,17 +775,17 @@ from the official launcher.
   |---|---|
   | `src/lib.rs` | `Hooks` entry point; delegates the Easy Anvils hooks and client/config lifecycle hooks to `anvil_rules` |
   | `src/server.rs` | Injected module `workshow` in `lan_stations.rs`: chunk attachment, keep/restore/drop/watch, world rendering and config-driven re-roll handling (toggle, lapis/XP price, payment) |
-  | `src/client.rs` | Injected module `magic_client` in `stations.rs`: config-driven re-roll button/costs/tooltip, lenient and chiseled bookshelf power (`NONE`/`FACING`/`ALL`), the server-side `bookcases` count |
-  | `src/anvil_rules.rs` | Easy Anvils rules (cost model, free-rename refund ticket, `&` formatting, iron-block repair, hot-reloaded config, runtime enchantment snapshot and its lifecycle) plus the Easy Magic 5-key config and `easy_magic()` accessor |
+  | `src/client.rs` | Injected module `magic_client` in `stations.rs`: config-driven re-roll button/costs/tooltip, lenient and chiseled bookshelf power (`NONE`/`FACING`/`ALL`), the server-side `bookcases` count, and `refresh_server_facts` (rebuilds the server snapshot from the server game's own registries) |
+  | `src/anvil_rules.rs` | Easy Anvils rules (cost model, free-rename refund ticket, `&` formatting, iron-block repair, hot-reloaded config, the client and server runtime enchantment snapshots and their lifecycle) plus the Easy Magic 5-key config and `easy_magic()` accessor |
   | `src/wear_config.rs` | Injected module `ws_config` in `native_configs.rs`: reads `anvil_rules_enabled`, `anvil_break_chance` and `risk_free_anvil_renaming` through the mod's `parse_wear_settings` for the anvil-wear mixins; holds and resets the rename-only note |
-  | `src/mixins/*.rs` | 17 helper bodies for the mixins below |
+  | `src/mixins/*.rs` | 19 helper bodies for the mixins below |
 
 - **Modules (`[[native.module]]`):** `workshow` → `horizon_client::game::lan_stations.rs`;
   `magic_client` → `horizon_client::game::blocks::stations.rs` (module path
   `crate::game::stations::magic_client`); `ws_config` →
   `horizon_client::game::modding/native_configs.rs` (module path
   `crate::game::native_configs::ws_config`).
-- **Mixins (`[[native.mixin]]`, 17):** `lan_anvil_note` (HEAD `lan_station_combined`),
+- **Mixins (`[[native.mixin]]`, 19):** `lan_anvil_note` (HEAD `lan_station_combined`),
   `anvil_used_head` (HEAD `anvil_used`), `wear_reset_on_server_stop` (HEAD
   `native_configs_server_stop`), `anvil_rename_keep_formatting` (MODIFY_VARIABLE `name`
   STORE in `remote_anvil_rename`), `craft_keep` (HEAD `lan_crafting_removed`),
@@ -747,19 +796,26 @@ from the official launcher.
   `magic_power` (HEAD `count_bookshelves`, cancellable), `magic_reroll` (HEAD
   `lan_station_button`, cancellable), `magic_bookcases` (HEAD `station_changed`),
   `magic_bookcases_data` (HEAD `remote_station_data`), `magic_chiseled` (RETURN
-  `count_bookshelves`).
+  `count_bookshelves`), `server_facts` (HEAD `station_changed`),
+  `server_facts_created` (HEAD `lan_station_created`).
 - **Data:** chunk attachment `workstation_showcase:showcase`, synced; NBT list of
   `{pos, kind, dim?, items: [{slot, item}], result?}`; `result` is only a display
   snapshot. `dim` is omitted for entries from 0.1.0/early prototypes until the entry is
   stored again, and an absent/empty `dim` counts as the current dimension.
 - **Runtime enchantment API:** the anvil cost model reads each enchantment's maximum
-  level, anvil cost and supported items from the engine through the host API
-  (`host.enchantments()`, `host.enchantment_supports`, `host.enchantments_compatible`)
-  at runtime. No enchantment table, JSON data or Mojang data is bundled. (An early
-  development prototype used a generated static table; it was removed, and the package
-  must not contain an `enchant_data.rs` file.) The supported-items snapshot is rebuilt
-  when the `(id, max_level, anvil_cost)` signature changes and whenever a tags update
-  arrives (`tags_updated` marks it stale), and is dropped when leaving the world.
+  level, anvil cost and supported items from the engine at runtime (the client host API
+  `enchantments()` / `enchantment_supports`, and the server game's own
+  `enchantments()` / `item_ids()` / `item_key()` / `enchantment_supports()` through the
+  injected support module), plus `enchantments_compatible` for compatibility. No
+  enchantment table, JSON data or Mojang data is bundled. (An early development
+  prototype used a generated static table; it was removed, and the package must not
+  contain an `enchant_data.rs` file.) The **client** snapshot is rebuilt when the
+  `(id, max_level, anvil_cost)` signature changes or a tags update arrives (`tags_updated`
+  marks it stale); the **server** snapshot is rebuilt from the server tables at the start
+  of `station_changed` and `lan_station_created` when its signature changed or the
+  server's `ServerDataLoad` notice marked it stale (`/reload`). Both are dropped when
+  leaving the world. The server hook reads the server snapshot; the client-side
+  prediction reads the client snapshot.
 - **Config:** `config/workstation_showcase-server.toml` (world override in
   `serverconfig/`), hot-reloaded; holds the Easy Anvils keys, the five Easy Magic keys
   and `log_anvil_operations`; anvil operations are logged to the mod's own data file for
