@@ -10,7 +10,7 @@ blocks or items are added — the three stations are the vanilla `minecraft:*` b
 | | |
 |---|---|
 | Mod id | `workstation_showcase` |
-| Version | `0.3.0` |
+| Version | `0.4.0` |
 | Horizon | 26.3, native API 0.2; pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29` and Mixins `4b21053b491513f3991272cca1898e39889de06c` |
 | Side | both (client hooks and rendering; server-side rules) |
 | Licence | MPL-2.0 |
@@ -20,15 +20,19 @@ blocks or items are added — the three stations are the vanilla `minecraft:*` b
 > 留在方块里、重开恢复、在方块上方以 3D 模型展示（工作台/铁砧像落地物微浮自转，附魔台更高
 > 更大并绕台面公转，工作台/铁砧结果显示在上方）、破坏或替换时掉落、退出重进仍在；不新增或
 > 替换任何方块/物品。另含 Easy Anvils 规则（取消过于昂贵、limited 累计惩罚、免费改名、`&`
-> 格式码、铁块修复铁砧、配置热重载）与 Easy Magic 加分项（附魔台重掷按钮 1 青金石 + 5 经验、
-> 宽松书架、朝桌雕纹书架供能）。行为参考 Fuzs 的 Visual Workbench / Easy Magic / Easy Anvils
+> 格式码、铁块修复铁砧、配置热重载）与 Easy Magic 加分项（附魔台重掷按钮、宽松书架、雕纹
+> 书架供能；重掷开关/费用与书架规则可在 server 配置中调整，默认 1 青金石 + 5 经验、宽松、
+> 朝桌雕纹书架）。行为参考 Fuzs 的 Visual Workbench / Easy Magic / Easy Anvils
 > （均 MPL-2.0）与 lavoide 的 Easy Magic 0.4.2 移植，按 MPL-2.0 署名并链接；与 registry 中
 > 的 `easymagic` 不能同装；与 `toocheap`、`bebpm` 功能重叠但未联合测试，建议每个领域只留一个。
 > 0.2.0 修复旧原型条目缺 `dim` 不渲染、数据包更新后附魔快照不刷新、服务端附魔台
 > `menu.info.bookcases` 读 0，并把免费改名退款与铁块修复收紧到集成服 owner，修正
 > LAN 访客/专用服的行为与文档一致性；0.3.0 修复带 `§` 格式名称的物品重放铁砧被改写
 > （`钻石剑Foo§a` → `钻石剑Fooa`），统一 wear 配置解析、补习性状态清理，并新增
-> `log_anvil_operations` 日志开关；详见 `CHANGELOG.md`。
+> `log_anvil_operations` 日志开关；0.4.0 把 Easy Magic 的 5 个上游配置键（`reroll_enchantments`、
+> `reroll_catalyst_cost`、`reroll_experience_points_cost`、`lenient_bookshelves`、
+> `chiseled_bookshelf_enchanting_power`）加入现有 `workstation_showcase-server.toml`，默认值
+> 与 0.3.0/Fuzs 默认一致，行为零变化；详见 `CHANGELOG.md`。
 
 ## What it does
 
@@ -157,30 +161,44 @@ available in config:
 Behaviour from Fuzs' Easy Magic via the archived `easymagic` 0.4.2 port:
 
 - **Re-roll button** on the enchanting screen, drawn at the left of the panel (38×27 at
-  +(14, 16)): with a valid offer, one lapis and 5 experience points it re-rolls the
-  offers; in creative it is free. It is dimmed when the item has no offer, lapis is
-  missing or experience is short, and a click in that state costs nothing and sends
-  nothing. A successful re-roll takes 1 lapis, pays 5 XP points (this can take a level and
-  fill the bar, as vanilla's own payment helper does), picks a new seed and recomputes the
-  offers and clues. With an offer, the tooltip shows the cost with unaffordable parts in
-  red; with no offer the button is disabled without a cost tooltip.
-- **Lenient bookshelves:** a bookshelf two blocks away counts when the block between it
-  and the table is not a full block; torches, carpets and slabs do not block it.
-- **Chiseled bookshelves:** facing chiseled bookshelves add one enchantment power for
-  every three books in them, on top of the normal ring count; all facing shelves' books
-  are summed before the floor division (two shelves with two books each add one power in
-  total, not one each).
+  +(14, 16)): with a valid offer and the configured cost — `reroll_catalyst_cost` lapis
+  (default 1, 0–64; 0 needs no lapis) and `reroll_experience_points_cost` XP points
+  (default 5, minimum 0; 0 costs no points) — it re-rolls the offers; in creative it is
+  free. It is dimmed when the item has no offer or the configured lapis/points are
+  short, and a click in that state costs nothing and sends nothing. A successful re-roll
+  takes the configured lapis and XP points (this can take a level and fill the bar, as
+  vanilla's own payment helper does), picks a new seed and recomputes the offers and
+  clues. With an offer, the tooltip shows the cost with unaffordable parts in red; a
+  zero-cost part is not drawn and has no tooltip line. `reroll_enchantments = false`
+  hides the button, ignores its click on the client, and makes the server refuse button
+  4 on the enchanting menu without changing the seed, lapis, levels or offers.
+- **Lenient bookshelves:** `lenient_bookshelves = true` (default): a bookshelf two blocks
+  away counts when the block between it and the table is not a full block; torches,
+  carpets and slabs do not block it. `false` uses the vanilla bookshelf count instead
+  (`#minecraft:enchantment_power_transmitter` between the table and the shelf, plus the
+  engine's enchant-power bonus).
+- **Chiseled bookshelves:** `chiseled_bookshelf_enchanting_power` is `NONE` (vanilla, no
+  power), `FACING` (default: only shelves facing the table) or `ALL` (any facing). A
+  counted shelf adds one enchantment power for every three books in it, on top of the
+  normal ring count; all counted shelves' books are summed before the floor division
+  (two shelves with two books each add one power in total, not one each). The middle
+  block check follows `lenient_bookshelves`: not a full block when true, the vanilla
+  transmitter tag when false.
 - The kept item and lapis, the re-roll state and the seed survive closing and reopening;
   `screenshots/` and the acceptance notes show the re-roll button, the disabled states,
   a successful re-roll, the power table 0–15 and the chiseled/lenient cases.
-- **`menu.info.bookcases`:** the diagnostic control-socket field reports the same local
-  shelf power as the screen (lenient ring plus facing chiseled shelves) on a server-side
-  enchanting menu too; the offers themselves still come from the server.
-- **Configuration:** Workstation Showcase does not expose settings for the Easy Magic
-  part; it fixes the upstream defaults (1 lapis + 5 XP, free in creative, lenient
-  shelves, chiseled bookshelves facing the table, shelf power capped at 15 for offers).
-  Upstream Easy Magic 26.3 has its own config (re-roll toggle and costs, hint mode,
-  `max_enchanting_power`, shelf rules), which this mod does not read.
+- **`menu.info.bookcases`:** the diagnostic control-socket field reports the local
+  configured shelf power (the ring rule from `lenient_bookshelves` plus the chiseled
+  rule from `chiseled_bookshelf_enchanting_power`) on a server-side enchanting menu too;
+  the offers themselves still come from the server.
+- **Configuration:** the five Easy Magic keys live in the same
+  `workstation_showcase-server.toml` as the anvil settings (see [Configuration](#configuration)).
+  Defaults match upstream Easy Magic and 0.3.0 behaviour (1 lapis + 5 XP, free in
+  creative, lenient shelves, chiseled shelves facing the table, shelf power capped at 15
+  for offers). `anvil_rules_enabled` only controls the anvil and does not switch Easy
+  Magic off. Upstream's `enchantment_hint`, `dedicated_reroll_catalyst` third slot,
+  `rerolling_takes_enchantment_levels`, `max_enchanting_power` and client rendering
+  options are not implemented; the full enchantment hint list is not available.
 
 ### What stays vanilla
 
@@ -240,9 +258,9 @@ File: `<game dir>/config/workstation_showcase-server.toml`; a world can override
 `<world>/serverconfig/workstation_showcase-server.toml`. The file is created with defaults
 and comments, is hot-reloaded about once a second, and ignores unknown keys; leaving a
 world drops the loaded server config, so the next world starts from defaults or its own
-`serverconfig/` copy. Costs are in enchantment levels. The Easy Magic part has no
-configurable settings in Workstation Showcase (its values are fixed at the upstream
-defaults).
+`serverconfig/` copy. Anvil costs are in enchantment levels. The Easy Magic keys are
+flat in the same file (the names match upstream Easy Magic; `[section]` headers are not
+required and are ignored if present) and are independent of `anvil_rules_enabled`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -264,6 +282,11 @@ defaults).
 | `risk_free_anvil_renaming` | `true` | A rename-only take (no right input; changed/cleared name, or a `§`-formatted name re-placed unchanged) never wears the anvil. Renaming with a repair/enchantment still wears it. |
 | `renaming_supports_formatting` | `true` | `§` formatting codes are kept in renamed items and `&` codes are converted to `§` (a Workstation Showcase extension to Easy Anvils' formatting support). Also required for the `§`-name transport that stops re-placed `§` names being rewritten. |
 | `log_anvil_operations` | `true` | Write anvil update/repair/refund lines to the mod's own `anvil-log.txt` (evidence trail, 120 KiB cap). `false` skips every log read/write, including the per-keystroke update lines of the rename box. |
+| `reroll_enchantments` | `true` | Show the re-roll button and accept its button 4. `false` hides the button, ignores its click on the client and makes the server refuse the re-roll without changing the seed, lapis, levels, offers or clues. |
+| `reroll_catalyst_cost` | `1` | Lapis lazuli per re-roll, 0–64 (out-of-range values are clamped). `0` needs no lapis; the button/tooltip/server check all use this value. |
+| `reroll_experience_points_cost` | `5` | Experience points per re-roll, minimum 0 (out-of-range values are clamped). `0` costs no points; the button/tooltip/server check/payment all use this value. |
+| `lenient_bookshelves` | `true` | `true`: lenient shelf ring (a non-full block between the table and a shelf does not block it). `false`: vanilla bookshelf count (`#minecraft:enchantment_power_transmitter` + enchant-power bonus). Used by both the server count and the client count. |
+| `chiseled_bookshelf_enchanting_power` | `"FACING"` | Chiseled bookshelf power: `"NONE"` (vanilla), `"FACING"` (shelf must face the table) or `"ALL"` (any facing). Values are the uppercase upstream enum names; an unknown value keeps the previous/default. One power per three books, summed before division. |
 
 ## Compatibility
 
@@ -337,7 +360,8 @@ this mod is an add-on for it.
 
 - **The anvil bonus rules, the free-rename refund and iron-block repair run for the
   integrated server's owner only** (singleplayer, and by the same owner check a LAN
-  host; LAN play was not tested in the test sessions). They rely on the enchantment
+  host; the 0.3.0 LAN-guest session verified guests get the vanilla anvil while the
+  host's rules and iron-block repair work). They rely on the enchantment
   registry facts read through the client host API (`host.enchantments()`,
   `host.enchantment_supports`); LAN guests are not the integrated server's owner, and a
   dedicated server has no client snapshot, so all of these rules are skipped there and
@@ -346,22 +370,38 @@ this mod is an add-on for it.
   integrated server, so a modded client on an unmodded or differently configured server
   does not diverge from it. The kept/restored items and the world display do not depend
   on those facts.
-- **Easy Magic has no settings in this mod:** the re-roll price (1 lapis + 5 XP, free in
-  creative), the lenient bookshelf rule and the chiseled-bookshelf rule are fixed at
-  upstream Easy Magic's defaults. Upstream Easy Magic 26.3 has its own configuration;
-  this mod does not expose it. Hoppers and comparators do not interact with the kept
-  items; the full enchantment hint list is not available.
-- **Modded bookshelf providers:** the lenient rule counts the vanilla ring using the
-  intermediate block's full collision shape (like Easy Magic's lenient rule) and replaces
-  vanilla's `#minecraft:enchantment_power_transmitter` test; it also replaces
-  `getEnchantPowerBonus`. Modded blocks with a non-1 power bonus or a custom transmitter
-  tag are therefore not honoured by the lenient ring.
-- **`menu.info.bookcases`:** the control-socket field now reports the local shelf power
-  (lenient ring + facing chiseled shelves) for server-side enchanting menus as well
-  (singleplayer included). On a LAN guest it is the guest client's own count while the
-  offers come from the host; because the Easy Magic rules are fixed defaults, the two
-  currently agree. This is diagnostic menu data only; the offers and clues are still the
-  server's.
+- **Easy Magic configuration scope:** the five keys in [Configuration](#configuration)
+  cover the re-roll toggle, its lapis/XP price and the two bookshelf rules; their
+  defaults match upstream Easy Magic and 0.3.0. `anvil_rules_enabled` only covers the
+  anvil. Not implemented: `enchantment_hint` (the full hint list needs clue data the mod
+  API does not expose), `dedicated_reroll_catalyst` (a third menu slot/tag),
+  `rerolling_takes_enchantment_levels`, `max_enchanting_power`, and the upstream client
+  rendering/tooltip options. Hoppers and comparators do not interact with the kept
+  items.
+- **LAN guests, dedicated servers and non-default Easy Magic config:** the mod only
+  registers a `Server` config, and a LAN guest (or a client on a dedicated server) does
+  not receive the host's server config. Such a client uses the defaults (re-roll on,
+  1 lapis + 5 XP, lenient, `FACING`) for its button, tooltip, affordability check and
+  local `bookcases` count, while the host/server enforces the real configured values.
+  With the default host config the two agree and LAN behaviour is unchanged (verified
+  for 0.3.0 in `r9-lan-ws`); with a non-default host config a guest may see a button the
+  host refuses (no charge) or miss a free/cheaper re-roll it could use, and its
+  `bookcases` may differ from the host's offers. The offers, costs, clues and the actual
+  charge are always the host/server's. There is no config-sync payload in 0.4.0.
+- **Modded bookshelf providers:** with `lenient_bookshelves = true` the lenient rule
+  counts the vanilla ring using the intermediate block's full collision shape (like Easy
+  Magic's lenient rule) and replaces vanilla's `#minecraft:enchantment_power_transmitter`
+  test and `getEnchantPowerBonus`; modded blocks with a non-1 power bonus or a custom
+  transmitter tag are therefore not honoured there. With `lenient_bookshelves = false`
+  the engine's vanilla count runs instead (transmitter tag + enchant-power bonus), and
+  chiseled bookshelves use the same transmitter test for their middle block.
+- **`menu.info.bookcases`:** the control-socket field reports the local configured shelf
+  power (the `lenient_bookshelves` ring plus the `chiseled_bookshelf_enchanting_power`
+  rule) for server-side enchanting menus as well (singleplayer included). On a LAN guest
+  it is the guest client's own count using the guest's config/defaults, while the offers
+  come from the host; with the default config the two agree, but a non-default host
+  config can make the diagnostic count differ from the host's offers. This is diagnostic
+  menu data only; the offers and clues are still the server's.
 - **Bookshelf power is uncapped in the count:** the ring/chiseled count can exceed 15,
   while vanilla caps the bookshelf power used for offers at 15 (level costs can still go
   higher). Fifteen and thirty valid shelves give the same offers.
@@ -417,18 +457,86 @@ this mod is an add-on for it.
 - **Dimension switching while a station is open:** if a screen is still open when the
   player changes dimension, the items go back to the inventory and the station is
   cleared — nothing is lost or duplicated. Normal closing/reopening and restarts pass.
-- **Not tested:** LAN guests/multiplayer concurrency (keeping, restoring, re-rolling and
-  anvil rules as a guest), dedicated servers, spectator clicks on the re-roll button (the
-  code does not charge them), same-tick races between re-roll or iron-block repair and
+- **Not tested in 0.4.0:** LAN guests with a non-default host Easy Magic config (the
+  default LAN path was verified for 0.3.0), dedicated servers, a guest clicking the
+  re-roll button while the host has `reroll_enchantments = false` (the server branch is
+  compiled and the client hides the button on the host; the server rejection was not
+  exercised by a remote client), spectator clicks on the re-roll button (the code does
+  not charge them), same-tick races between re-roll or iron-block repair and
   `/setblock`/breaking, `/fill` replacement, explosion-caused removal, other window
   sizes/fullscreen, and running together with `toocheap`/`bebpm` or other mixin mods.
   Taking a result from a `damaged_anvil` and chunk unload/reload were covered by the
-  0.1.0 QA.
+  0.1.0 QA. The 0.3.0 `§`-name, wear, old-`dim` and iron-block paths were not re-run in
+  0.4.0 (their code is unchanged; 0.4.0 only adds Easy Magic config reads and changes
+  the `&a` rename regression, which passed).
 - **No model animation:** items are item models, not animated block models; there are no
   stack-count overlays or hopper/comparator integration.
 - **Enchanting level deduction is vanilla** (`button + 1` levels and lapis), not a
   defect of this mod. See `CHANGELOG.md` / the research note for the comparison with
   vanilla 26.3.
+
+## Verification (0.4.0)
+
+- **Package and checker.** `cargo horizon-mod build` writes
+  `target/horizon-mod/workstation_showcase.hmod` as version `0.4.0` (with the known
+  direct-builder message for `[[native.mixin]]` packages after writing the package);
+  `cargo horizon-mod check` reports
+  `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
+  exact-build-only. The package carries **17 mixins, 3 modules** (no new mixin target in
+  0.4.0), the updated README, NOTICE, LICENSE and sources (the CHANGELOG is
+  repository-only). Its release asset size and SHA-256 are
+  recorded on the release page and in the registry entry when published (this README is
+  inside the package, so the hash cannot be written into it).
+- **Official launcher 0.2.110, Nightly `c666da0` (fresh isolated env).** A fresh
+  `r9-ws-env` (seeded from the 0.2.110 baseline env, world `r7qa` copied from the 0.3.0
+  test world) with the 0.4.0 `.hmod` installed selected a `native-c666da0-…` version
+  (`route: prebuilt`, `left_out: []`, `horizon_mixins:
+  4b21053b491513f3991272cca1898e39889de06c`, mod `workstation_showcase 0.4.0`), and the
+  build log records **17 mixins patching 16 functions** without rebuilding the game.
+  The generated `config/workstation_showcase-server.toml` contains the five new keys at
+  their defaults (true / 1 / 5 / true / `"FACING"`).
+- **In-game checks (singleplayer integrated server; default config first).**
+  - *Default regression*: at an enchanting table with two bookshelves (one blocked by a
+    stone slab, one open) and a facing chiseled bookshelf holding 6 books,
+    `menu.info.bookcases` read **4** (2 lenient ring + 2 chiseled); the default re-roll
+    took 1 lapis (14 → 13) and 5 XP points (level 26 / 0.0 → level 25 / 0.9425, total
+    997 → 992), changing the seed/offers/clues. A final re-check after restoring the
+    defaults took 1 lapis (8 → 7) and 5 points (1380 → 1375) with `bookcases = 4`.
+  - *`&a` anvil rename / refund*: a plain sword renamed `&aCfgTest` produced
+    `钻石剑§aCfgTest` in the result and on the cursor, cost 1, level unchanged (25), the
+    log line `[craft] free rename refunded 1 level`, and `anvil-log.txt` lines.
+  - *`lenient_bookshelves = false`*: the same table reported `bookcases = 3` after a
+    re-roll (the slab now blocks the left shelf; right shelf + 2 chiseled), versus
+    **4** with `true`; offers/clues were recomputed from the new count.
+  - *`chiseled_bookshelf_enchanting_power`*: adding a second, non-facing chiseled
+    bookshelf with 3 books gave `bookcases` **4** under `FACING` (non-facing shelf
+    ignored), **5** under `ALL` (+1), and **2** under `NONE` (regular shelves only);
+    restoring `FACING` returned **4**.
+  - *Re-roll prices (all via hot reload, no restart)*: `catalyst=2, xp=5` took 2 lapis
+    (13 → 11) and 5 points; `catalyst=0, xp=0` changed the offers with lapis and XP
+    unchanged (free); `catalyst=0, xp=5` with the lapis stack removed still re-rolled
+    and took 5 points; `catalyst=1, xp=0` took 1 lapis and no points; `catalyst=1,
+    xp=10` took 1 lapis and 10 points (total 1390 → 1380).
+  - *`reroll_enchantments = false`*: the button was not drawn (screenshot) and a click at
+    its position left lapis (11), XP, seed/offers/clues unchanged; after setting it back
+    to `true` the button and tooltip (`1 Lapis Lazuli`, `5 Experience Points`) returned
+    and a click took 1 lapis and 5 points.
+  - Config edits were picked up within about 2 s; re-opening the same menu alone does
+    not recompute offers until a slot change or a re-roll (vanilla menu behaviour), so
+    the bookcases/offer matrix above was captured after a re-roll. No panic or error
+    occurred; `anvil-log.txt` still received lines with the default log setting.
+  - Not exercised in 0.4.0: a LAN guest with a non-default host config (default LAN was
+    verified for 0.3.0), a remote guest's click while the host has `reroll_enchantments =
+    false`, dedicated servers, and the 0.3.0 `§`-name/wear/iron-block/old-`dim` paths
+    (unchanged code; 0.3.0 evidence applies).
+- **Local checks.** `cargo test` runs **23 unit tests** (all pass), adding
+  `easy_magic_config_defaults_old_files_and_ranges` (defaults, old/empty config, flat and
+  sectioned keys, unknown keys, invalid/repeated values, clamps, enum spellings) and
+  `reroll_affordability_covers_zero_cost_and_disabled` (catalyst 0/1/2, XP 0/5/10,
+  creative, both zero, disabled). `cargo fmt -- --check` and `cargo clippy --all-targets
+  -- -D warnings` pass.
+- **0.1.0 / 0.2.0 / 0.3.0 releases are historical.** Their assets and published notes are
+  not changed or re-issued; the sections below keep their publication-time evidence.
 
 ## Verification (0.3.0)
 
@@ -617,9 +725,9 @@ from the official launcher.
   | File | Role |
   |---|---|
   | `src/lib.rs` | `Hooks` entry point; delegates the Easy Anvils hooks and client/config lifecycle hooks to `anvil_rules` |
-  | `src/server.rs` | Injected module `workshow` in `lan_stations.rs`: chunk attachment, keep/restore/drop/watch, world rendering and re-roll handling |
-  | `src/client.rs` | Injected module `magic_client` in `stations.rs`: re-roll button, lenient and chiseled bookshelf power, the server-side `bookcases` count |
-  | `src/anvil_rules.rs` | Easy Anvils rules: cost model, free-rename refund ticket, `&` formatting, iron-block repair, hot-reloaded config, runtime enchantment snapshot and its lifecycle |
+  | `src/server.rs` | Injected module `workshow` in `lan_stations.rs`: chunk attachment, keep/restore/drop/watch, world rendering and config-driven re-roll handling (toggle, lapis/XP price, payment) |
+  | `src/client.rs` | Injected module `magic_client` in `stations.rs`: config-driven re-roll button/costs/tooltip, lenient and chiseled bookshelf power (`NONE`/`FACING`/`ALL`), the server-side `bookcases` count |
+  | `src/anvil_rules.rs` | Easy Anvils rules (cost model, free-rename refund ticket, `&` formatting, iron-block repair, hot-reloaded config, runtime enchantment snapshot and its lifecycle) plus the Easy Magic 5-key config and `easy_magic()` accessor |
   | `src/wear_config.rs` | Injected module `ws_config` in `native_configs.rs`: reads `anvil_rules_enabled`, `anvil_break_chance` and `risk_free_anvil_renaming` through the mod's `parse_wear_settings` for the anvil-wear mixins; holds and resets the rename-only note |
   | `src/mixins/*.rs` | 17 helper bodies for the mixins below |
 
@@ -653,8 +761,9 @@ from the official launcher.
   when the `(id, max_level, anvil_cost)` signature changes and whenever a tags update
   arrives (`tags_updated` marks it stale), and is dropped when leaving the world.
 - **Config:** `config/workstation_showcase-server.toml` (world override in
-  `serverconfig/`), hot-reloaded; anvil operations are logged to the mod's own data file
-  for testing.
+  `serverconfig/`), hot-reloaded; holds the Easy Anvils keys, the five Easy Magic keys
+  and `log_anvil_operations`; anvil operations are logged to the mod's own data file for
+  testing.
 
 ## Screenshots
 

@@ -10,7 +10,7 @@
 #   clients seeing that chunk).
 id = "workstation_showcase"
 name = "Workstation Showcase"
-version = "0.3.0"
+version = "0.4.0"
 description = "Keeps items in the vanilla crafting table, anvil and enchanting table: close the screen and they stay in the block; reopen and they return; they are displayed on the block, drop when it breaks, and survive a reload. Adds the Easy Magic re-roll and lenient/chiseled bookshelves and the Easy Anvils cost, rename and repair rules."
 authors = ["Awin-G", "Fuzs", "lavoide"]
 license = "MPL-2.0"
@@ -194,8 +194,9 @@ bindings = [
   { name = "right", ty = "bool", value = "right" },
 ]
 
-# Lenient bookshelves: a shelf two blocks out counts unless the block half way
-# is a full block (torches, carpets, slabs don't block it).
+# Lenient bookshelves (`lenient_bookshelves = true`): a shelf two blocks out
+# counts unless the block half way is a full block (torches, carpets, slabs
+# don't block it). When false the original vanilla count runs.
 [[native.mixin]]
 id = "magic_power"
 kind = "HEAD"
@@ -207,8 +208,9 @@ bindings = [
   { name = "pos", ty = "[i32; 3]", value = "pos" },
 ]
 
-# Enchanting table menu button 4 is the re-roll (1 lapis + 5 experience, free
-# in creative; a new seed and new offers).
+# Enchanting table menu button 4 is the re-roll (configured lapis/XP price,
+# free in creative; a new seed and new offers; refused without charging when
+# `reroll_enchantments = false`).
 [[native.mixin]]
 id = "magic_reroll"
 kind = "HEAD"
@@ -246,8 +248,9 @@ bindings = [
   { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
 ]
 
-# Chiseled bookshelves facing the table add a third of their books to the
-# power, whichever HEAD made the count (the lenient ring above).
+# Chiseled bookshelves add a third of their books to the power according to
+# `chiseled_bookshelf_enchanting_power` (NONE/FACING/ALL), whichever HEAD made
+# the count (the lenient ring above, or the vanilla count when lenient is off).
 [[native.mixin]]
 id = "magic_chiseled"
 kind = "RETURN"

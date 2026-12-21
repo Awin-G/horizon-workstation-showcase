@@ -16,9 +16,6 @@
 use super::*;
 use horizon_client::hud::{HudBatch, rgba};
 
-/// reroll_catalyst_cost and reroll_experience_points_cost.
-pub(crate) const LAPIS_COST: u32 = 1;
-pub(crate) const XP_COST: i32 = 5;
 /// The menu button the re-roll sends (a vanilla client sends 0..=2).
 pub(crate) const REROLL: i32 = 4;
 const BX: f32 = 14.0;
@@ -67,9 +64,12 @@ pub(crate) fn total_xp(level: i32, progress: f32) -> i32 {
 
 /// ModEnchantmentMenu.canUseReroll: an item in the table with an offer.
 fn can_reroll(game: &Game<'_>) -> bool {
-    game.station.as_ref().is_some_and(|s| {
-        s.kind == Kind::Enchanting && s.inputs[0].is_some() && s.offers.costs.iter().any(|c| *c > 0)
-    })
+    mod_workstation_showcase::easy_magic().reroll_enchantments
+        && game.station.as_ref().is_some_and(|s| {
+            s.kind == Kind::Enchanting
+                && s.inputs[0].is_some()
+                && s.offers.costs.iter().any(|c| *c > 0)
+        })
 }
 /// Not "invalid": creative, or the lapis and the points.
 fn affordable(game: &Game<'_>) -> bool {
@@ -78,8 +78,11 @@ fn affordable(game: &Game<'_>) -> bool {
         .as_ref()
         .and_then(|s| s.inputs[1].as_ref())
         .map_or(0, |l| l.count);
-    game.creative
-        || lapis >= LAPIS_COST && total_xp(game.experience.level, game.experience.progress) >= XP_COST
+    mod_workstation_showcase::easy_magic().reroll_affordable(
+        game.creative,
+        lapis,
+        total_xp(game.experience.level, game.experience.progress),
+    )
 }
 fn on_button(local: (f32, f32)) -> bool {
     local.0 > BX && local.0 <= BX + BW && local.1 > BY && local.1 <= BY + BH
@@ -98,6 +101,10 @@ pub(crate) fn draw(game: &mut Game<'_>, batch: &mut HudBatch) -> Option<bool> {
     let shown = game.draw_station(batch);
     DRAWING.with(|d| d.set(false));
     if !shown || game.station.as_ref().is_none_or(|s| s.kind != Kind::Enchanting) {
+        return Some(shown);
+    }
+    let em = mod_workstation_showcase::easy_magic();
+    if !em.reroll_enchantments {
         return Some(shown);
     }
     let (ox, oy) = game.inventory_origin(batch);
@@ -132,20 +139,24 @@ pub(crate) fn draw(game: &mut Game<'_>, batch: &mut HudBatch) -> Option<bool> {
             batch.text(atlas, &cost, tx, ty, color, false);
         };
         let red = rgba(255, 85, 85, 255);
-        orb(
-            batch,
-            13.0,
-            if ok { XP_ORB } else { XP_ORB_OFF },
-            XP_COST.to_string(),
-            if ok { rgba(85, 255, 85, 255) } else { red },
-        );
-        orb(
-            batch,
-            1.0,
-            if ok { LAPIS_ORB } else { LAPIS_ORB_OFF },
-            LAPIS_COST.to_string(),
-            if ok { rgba(85, 85, 255, 255) } else { red },
-        );
+        if em.reroll_experience_points_cost > 0 {
+            orb(
+                batch,
+                13.0,
+                if ok { XP_ORB } else { XP_ORB_OFF },
+                em.reroll_experience_points_cost.to_string(),
+                if ok { rgba(85, 255, 85, 255) } else { red },
+            );
+        }
+        if em.reroll_catalyst_cost > 0 {
+            orb(
+                batch,
+                1.0,
+                if ok { LAPIS_ORB } else { LAPIS_ORB_OFF },
+                em.reroll_catalyst_cost.to_string(),
+                if ok { rgba(85, 85, 255, 255) } else { red },
+            );
+        }
     }
     if hover && usable && game.carried.is_none() {
         let gray = 0xFFAA_AAAA_u32;
@@ -161,16 +172,31 @@ pub(crate) fn draw(game: &mut Game<'_>, batch: &mut HudBatch) -> Option<bool> {
                 .map_or(0, |l| l.count);
             let points = total_xp(game.experience.level, game.experience.progress);
             let shade = |enough: bool| if enough { gray } else { 0xFFFF_5555_u32 };
-            lines.push((String::new(), gray));
-            lines.push((
-                horizon_client::lang::get_or("container.enchant.lapis.one", "1 Lapis Lazuli"),
-                shade(lapis >= LAPIS_COST),
-            ));
-            lines.push((
-                horizon_client::lang::get_or("container.enchant.experience.many", "%s Experience Points")
-                    .replace("%s", &XP_COST.to_string()),
-                shade(points >= XP_COST),
-            ));
+            let mut costs = false;
+            if em.reroll_catalyst_cost > 0 {
+                costs = true;
+                let line = if em.reroll_catalyst_cost == 1 {
+                    horizon_client::lang::get_or("container.enchant.lapis.one", "1 Lapis Lazuli")
+                } else {
+                    horizon_client::lang::get_or("container.enchant.lapis.many", "%s Lapis Lazuli")
+                        .replace("%s", &em.reroll_catalyst_cost.to_string())
+                };
+                lines.push((line, shade(lapis >= em.reroll_catalyst_cost)));
+            }
+            if em.reroll_experience_points_cost > 0 {
+                costs = true;
+                lines.push((
+                    horizon_client::lang::get_or(
+                        "container.enchant.experience.many",
+                        "%s Experience Points",
+                    )
+                    .replace("%s", &em.reroll_experience_points_cost.to_string()),
+                    shade(points >= em.reroll_experience_points_cost),
+                ));
+            }
+            if costs {
+                lines.insert(1, (String::new(), gray));
+            }
         }
         game.draw_tooltip_lines(batch, &lines, cx, cy);
     }
@@ -181,6 +207,9 @@ pub(crate) fn draw(game: &mut Game<'_>, batch: &mut HudBatch) -> Option<bool> {
 /// clicks. None leaves the click to the screen.
 pub(crate) fn click(game: &mut Game<'_>, right: bool) -> Option<bool> {
     if right || game.station.as_ref().is_none_or(|s| s.kind != Kind::Enchanting) {
+        return None;
+    }
+    if !mod_workstation_showcase::easy_magic().reroll_enchantments {
         return None;
     }
     let size = game.renderer.as_ref().map(|r| [r.config.width, r.config.height])?;
@@ -222,6 +251,10 @@ pub(crate) fn power(game: &Game<'_>, pos: [i32; 3]) -> i32 {
 /// the books in the chiseled bookshelves two blocks out that face the table, with no full
 /// block half way.
 pub(crate) fn chiseled_power(game: &Game<'_>, pos: [i32; 3]) -> i32 {
+    let em = mod_workstation_showcase::easy_magic();
+    if em.chiseled_bookshelf_enchanting_power == mod_workstation_showcase::ChiseledPower::None {
+        return 0;
+    }
     let facts = game.res.facts();
     let reg = game.pack.assets.registry;
     let mut books = 0;
@@ -241,7 +274,20 @@ pub(crate) fn chiseled_power(game: &Game<'_>, pos: [i32; 3]) -> i32 {
             _ => false,
         };
         let m = [pos[0] + o[0] / 2, pos[1] + o[1], pos[2] + o[2] / 2];
-        if !toward || facts.get(game.world.block(m[0], m[1], m[2])).full_collision {
+        let mid_state = game.world.block(m[0], m[1], m[2]);
+        let mid_ok = if em.lenient_bookshelves {
+            !facts.get(mid_state).full_collision
+        } else {
+            game.items()
+                .block_tags
+                .get("minecraft:enchantment_power_transmitter")
+                .is_some_and(|tag| tag.contains(&*facts.get(mid_state).name))
+        };
+        if !mid_ok
+            || (em.chiseled_bookshelf_enchanting_power
+                == mod_workstation_showcase::ChiseledPower::Facing
+                && !toward)
+        {
             continue;
         }
         books += (0..6)
@@ -274,7 +320,7 @@ pub(crate) fn refresh_remote_bookcases(game: &mut Game<'_>) {
     else {
         return;
     };
-    let bookcases = power(game, pos) + chiseled_power(game, pos);
+    let bookcases = game.count_bookshelves(pos);
     if let Some(s) = game.station.as_mut() {
         s.bookcases = bookcases;
     }

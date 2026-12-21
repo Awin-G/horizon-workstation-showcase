@@ -101,6 +101,22 @@ renaming_supports_formatting = true
 # default true). false skips every log read/write, including the per-keystroke
 # update lines of the rename box.
 log_anvil_operations = true
+
+# Easy Magic: the re-roll button and the enchanting power around the table.
+# Defaults match upstream Easy Magic and 0.3.0 behaviour. These keys are
+# independent of `anvil_rules_enabled` (that switch only covers the anvil).
+# Show the re-roll button and accept its button 4; false hides the button and
+# makes the server refuse a re-roll without charging anything.
+reroll_enchantments = true
+# Lapis lazuli per re-roll (0-64); 0 needs no lapis.
+reroll_catalyst_cost = 1
+# Experience points per re-roll (minimum 0); 0 costs no experience.
+reroll_experience_points_cost = 5
+# Lenient bookshelves: a shelf two blocks out counts unless the block half way
+# is a full block. false uses the vanilla bookshelf count instead.
+lenient_bookshelves = true
+# Chiseled bookshelf power: NONE (vanilla), FACING (towards the table) or ALL.
+chiseled_bookshelf_enchanting_power = "FACING"
 "#;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -124,6 +140,37 @@ enum FreeRenames {
     NameTagsOnly,
 }
 
+/// `chiseled_bookshelf_enchanting_power`: whether chiseled bookshelves give
+/// power, and whether they have to face the enchanting table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ChiseledPower {
+    None,
+    Facing,
+    All,
+}
+
+/// The five Easy Magic settings, as read by the injected client/server modules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EasyMagic {
+    pub reroll_enchantments: bool,
+    pub reroll_catalyst_cost: u32,
+    pub reroll_experience_points_cost: i32,
+    pub lenient_bookshelves: bool,
+    pub chiseled_bookshelf_enchanting_power: ChiseledPower,
+}
+
+impl EasyMagic {
+    /// The one re-roll affordability rule shared by the server and the client
+    /// button: enabled, creative free, or the catalyst and experience points
+    /// are covered. A zero cost never needs its ingredient/points.
+    pub fn reroll_affordable(&self, creative: bool, lapis: u32, total_xp: i32) -> bool {
+        self.reroll_enchantments
+            && (creative
+                || (lapis >= self.reroll_catalyst_cost
+                    && total_xp >= self.reroll_experience_points_cost))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Settings {
     enabled: bool,
@@ -142,6 +189,11 @@ struct Settings {
     anvil_repairing: bool,
     renaming_supports_formatting: bool,
     log_anvil_operations: bool,
+    reroll_enchantments: bool,
+    reroll_catalyst_cost: u32,
+    reroll_experience_points_cost: i32,
+    lenient_bookshelves: bool,
+    chiseled_bookshelf_enchanting_power: ChiseledPower,
 }
 
 impl Settings {
@@ -162,6 +214,11 @@ impl Settings {
         anvil_repairing: true,
         renaming_supports_formatting: true,
         log_anvil_operations: true,
+        reroll_enchantments: true,
+        reroll_catalyst_cost: 1,
+        reroll_experience_points_cost: 5,
+        lenient_bookshelves: true,
+        chiseled_bookshelf_enchanting_power: ChiseledPower::Facing,
     };
 }
 
@@ -169,6 +226,21 @@ static CONFIG: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 
 fn settings() -> Settings {
     CONFIG.lock().map(|c| *c).unwrap_or(Settings::DEFAULT)
+}
+
+/// The current Easy Magic settings (the loaded server config; defaults before
+/// a world loads). The injected client and server modules read this each time
+/// they draw the button, check a click, roll offers or count bookshelves, so a
+/// hot reload takes effect on both sides of the integrated server at once.
+pub fn easy_magic() -> EasyMagic {
+    let cfg = settings();
+    EasyMagic {
+        reroll_enchantments: cfg.reroll_enchantments,
+        reroll_catalyst_cost: cfg.reroll_catalyst_cost,
+        reroll_experience_points_cost: cfg.reroll_experience_points_cost,
+        lenient_bookshelves: cfg.lenient_bookshelves,
+        chiseled_bookshelf_enchanting_power: cfg.chiseled_bookshelf_enchanting_power,
+    }
 }
 
 /// Whether the client should send literal `§` codes from the anvil rename box
@@ -398,6 +470,32 @@ fn parse_config(text: &str) -> Settings {
                     cfg.log_anvil_operations = v;
                 }
             }
+            "reroll_enchantments" => {
+                if let Some(v) = bool_value {
+                    cfg.reroll_enchantments = v;
+                }
+            }
+            "reroll_catalyst_cost" => {
+                if let Ok(v) = unquoted.parse::<i32>() {
+                    cfg.reroll_catalyst_cost = v.clamp(0, 64) as u32;
+                }
+            }
+            "reroll_experience_points_cost" => {
+                if let Ok(v) = unquoted.parse::<i32>() {
+                    cfg.reroll_experience_points_cost = v.max(0);
+                }
+            }
+            "lenient_bookshelves" => {
+                if let Some(v) = bool_value {
+                    cfg.lenient_bookshelves = v;
+                }
+            }
+            "chiseled_bookshelf_enchanting_power" => match unquoted {
+                "NONE" => cfg.chiseled_bookshelf_enchanting_power = ChiseledPower::None,
+                "FACING" => cfg.chiseled_bookshelf_enchanting_power = ChiseledPower::Facing,
+                "ALL" => cfg.chiseled_bookshelf_enchanting_power = ChiseledPower::All,
+                _ => {}
+            },
             // anvil_break_chance / risk_free_anvil_renaming are read from the
             // server config by the wear override (`src/wear_config.rs`), not by
             // this cost model; leave the settings alone here.
@@ -453,7 +551,7 @@ pub fn parse_wear_settings(text: &str) -> (bool, f32, bool) {
 
 // ---------------------------------------------------------------- diagnostics
 
-/// Appends one line to `horizon-mod-data/easy_anvils/anvil-log.txt` in the game
+/// Appends one line to `horizon-mod-data/workstation_showcase/anvil-log.txt` in the game
 /// directory. The log is the mod's own evidence trail; it is capped at 120 KiB.
 fn log_line(host: &dyn ServerHost, message: &str) {
     if !settings().log_anvil_operations {
@@ -1617,6 +1715,11 @@ repair_with_other_item_bonus_durability = 0.2
 anvil_repairing = false
 renaming_supports_formatting = false
 log_anvil_operations = false
+reroll_enchantments = false
+reroll_catalyst_cost = 7
+reroll_experience_points_cost = 9
+lenient_bookshelves = false
+chiseled_bookshelf_enchanting_power = "ALL"
 "#,
         );
         assert!(!cfg.enabled);
@@ -1635,6 +1738,11 @@ log_anvil_operations = false
         assert!(!cfg.anvil_repairing);
         assert!(!cfg.renaming_supports_formatting);
         assert!(!cfg.log_anvil_operations);
+        assert!(!cfg.reroll_enchantments);
+        assert_eq!(cfg.reroll_catalyst_cost, 7);
+        assert_eq!(cfg.reroll_experience_points_cost, 9);
+        assert!(!cfg.lenient_bookshelves);
+        assert_eq!(cfg.chiseled_bookshelf_enchanting_power, ChiseledPower::All);
     }
 
     #[test]
@@ -1682,6 +1790,11 @@ repair_with_other_item_bonus_durability = -0.5
 anvil_repairing = 0
 renaming_supports_formatting = off
 log_anvil_operations = 0
+reroll_enchantments = 0
+reroll_catalyst_cost = 999
+reroll_experience_points_cost = -5
+lenient_bookshelves = nope
+chiseled_bookshelf_enchanting_power = "BOGUS"
 this key is not an assignment
 "#,
         );
@@ -1701,6 +1814,99 @@ this key is not an assignment
         assert!(cfg.anvil_repairing);
         assert!(cfg.renaming_supports_formatting);
         assert!(cfg.log_anvil_operations);
+        assert!(cfg.reroll_enchantments);
+        assert_eq!(cfg.reroll_catalyst_cost, 64);
+        assert_eq!(cfg.reroll_experience_points_cost, 0);
+        assert!(cfg.lenient_bookshelves);
+        assert_eq!(
+            cfg.chiseled_bookshelf_enchanting_power,
+            ChiseledPower::Facing
+        );
+    }
+
+    #[test]
+    fn easy_magic_config_defaults_old_files_and_ranges() {
+        // Empty/old 0.3.0 config files leave every Easy Magic key at its default.
+        let old = parse_config("anvil_rules_enabled = true\nlog_anvil_operations = false\n");
+        assert!(old.reroll_enchantments);
+        assert_eq!(old.reroll_catalyst_cost, 1);
+        assert_eq!(old.reroll_experience_points_cost, 5);
+        assert!(old.lenient_bookshelves);
+        assert_eq!(
+            old.chiseled_bookshelf_enchanting_power,
+            ChiseledPower::Facing
+        );
+
+        // Flat keys and an upstream-style `[section]` header both parse; unknown
+        // keys are ignored; a repeated invalid value keeps the previous value.
+        let cfg = parse_config(
+            r#"
+[rerolling]
+reroll_enchantments = false
+reroll_catalyst_cost = 0
+reroll_catalyst_cost = nope
+reroll_experience_points_cost = 10
+reroll_experience_points_cost = -3
+[enchanting_power]
+lenient_bookshelves = false
+chiseled_bookshelf_enchanting_power = "NONE"
+some_unknown_key = 123
+"#,
+        );
+        assert!(!cfg.reroll_enchantments);
+        assert_eq!(cfg.reroll_catalyst_cost, 0);
+        assert_eq!(cfg.reroll_experience_points_cost, 0);
+        assert!(!cfg.lenient_bookshelves);
+        assert_eq!(cfg.chiseled_bookshelf_enchanting_power, ChiseledPower::None);
+
+        let all = parse_config(
+            r#"
+reroll_catalyst_cost = 64
+reroll_experience_points_cost = 1
+chiseled_bookshelf_enchanting_power = "ALL"
+"#,
+        );
+        assert_eq!(all.reroll_catalyst_cost, 64);
+        assert_eq!(all.reroll_experience_points_cost, 1);
+        assert_eq!(all.chiseled_bookshelf_enchanting_power, ChiseledPower::All);
+        // Values are the upstream uppercase enum names; a lowercase or other
+        // spelling keeps the previous/default value.
+        let bad_enum = parse_config("chiseled_bookshelf_enchanting_power = \"all\"\n");
+        assert_eq!(
+            bad_enum.chiseled_bookshelf_enchanting_power,
+            ChiseledPower::Facing
+        );
+    }
+
+    #[test]
+    fn reroll_affordability_covers_zero_cost_and_disabled() {
+        let mut em = EasyMagic {
+            reroll_enchantments: true,
+            reroll_catalyst_cost: 1,
+            reroll_experience_points_cost: 5,
+            lenient_bookshelves: true,
+            chiseled_bookshelf_enchanting_power: ChiseledPower::Facing,
+        };
+        // Defaults: 1 lapis + 5 points, creative free.
+        assert!(em.reroll_affordable(false, 1, 5));
+        assert!(!em.reroll_affordable(false, 0, 5));
+        assert!(!em.reroll_affordable(false, 1, 4));
+        assert!(em.reroll_affordable(true, 0, 0));
+        // Catalyst 0 still needs the experience points; XP 0 still needs lapis.
+        em.reroll_catalyst_cost = 0;
+        assert!(em.reroll_affordable(false, 0, 5));
+        assert!(!em.reroll_affordable(false, 0, 4));
+        em.reroll_catalyst_cost = 2;
+        em.reroll_experience_points_cost = 0;
+        assert!(em.reroll_affordable(false, 2, 0));
+        assert!(!em.reroll_affordable(false, 1, 0));
+        // Both zero is free for survival too.
+        em.reroll_catalyst_cost = 0;
+        assert!(em.reroll_affordable(false, 0, 0));
+        // Disabled: never affordable, even for creative.
+        em.reroll_enchantments = false;
+        assert!(!em.reroll_affordable(false, 64, 1000));
+        assert!(!em.reroll_affordable(true, 64, 1000));
     }
 
     #[test]

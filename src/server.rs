@@ -346,9 +346,6 @@ pub(crate) fn restore_station(game: &mut Game<'_>, conn: u32) {
 
 /// The menu button the re-roll sends (a vanilla client sends 0..=2).
 pub(crate) const REROLL: i32 = 4;
-/// reroll_catalyst_cost and reroll_experience_points_cost.
-pub(crate) const REROLL_LAPIS: u32 = 1;
-pub(crate) const REROLL_XP: i32 = 5;
 
 /// The level and bar left after paying `points` (`Player.giveExperiencePoints`
 /// with a negative amount, which can go down levels).
@@ -399,35 +396,53 @@ pub(crate) fn reroll(game: &mut Game<'_>, conn: u32, window: i32, id: i32) -> bo
     else {
         return false;
     };
+    let em = mod_workstation_showcase::easy_magic();
+    if !em.reroll_enchantments {
+        // The re-roll is disabled: consume the button on this enchanting menu
+        // and resync, without changing the seed, lapis, levels or offers.
+        if let Some(p) = game.lan.as_mut().and_then(|host| host.menus.get_mut(&conn)) {
+            *p.station = Some(gs);
+        }
+        game.lan_send_station(conn);
+        return true;
+    }
     let g = &host.hub.guests[gi];
     let creative = g.creative();
     let spectator = g.spectator();
     let lapis = gs.menu.slot(1).map_or(0, |l| l.count);
     let usable = gs.menu.slot(0).is_some() && gs.menu.data[0..3].iter().any(|c| *c > 0);
-    let afford = creative || lapis >= REROLL_LAPIS && total_xp(g.xp_level, g.xp_progress) >= REROLL_XP;
+    let afford = em.reroll_affordable(creative, lapis, total_xp(g.xp_level, g.xp_progress));
     if usable && afford && !spectator {
         let seed = game.world.random.next_int();
         if let Some(host) = game.lan.as_mut() {
             host.hub.guests.update(gi, |g| g.xp_seed = seed);
         }
         if !creative {
-            let env = game.menu_env();
-            let left = gs.menu.slot(1).cloned().map(|mut l| {
-                l.count -= REROLL_LAPIS;
-                l
-            });
-            gs.menu.set_slot(&env, 1, left.filter(|l| l.count > 0));
-            game.as_guest(conn, |game| {
-                let (level, progress) =
-                    pay_points(game.experience.level, game.experience.progress, REROLL_XP);
-                let old = game.experience.level;
-                game.experience.level = level;
-                game.experience.progress = progress;
-                game.experience.total = (game.experience.total - REROLL_XP).max(0);
-                if level != old {
-                    game.native_player_level_changed(old);
-                }
-            });
+            if em.reroll_catalyst_cost > 0 {
+                let env = game.menu_env();
+                let left = gs.menu.slot(1).cloned().map(|mut l| {
+                    l.count -= em.reroll_catalyst_cost;
+                    l
+                });
+                gs.menu.set_slot(&env, 1, left.filter(|l| l.count > 0));
+            }
+            if em.reroll_experience_points_cost > 0 {
+                game.as_guest(conn, |game| {
+                    let (level, progress) = pay_points(
+                        game.experience.level,
+                        game.experience.progress,
+                        em.reroll_experience_points_cost,
+                    );
+                    let old = game.experience.level;
+                    game.experience.level = level;
+                    game.experience.progress = progress;
+                    game.experience.total =
+                        (game.experience.total - em.reroll_experience_points_cost).max(0);
+                    if level != old {
+                        game.native_player_level_changed(old);
+                    }
+                });
+            }
         }
         gs.menu.enchant_changed = false;
         game.lan_enchant_offers(gi, &mut gs);

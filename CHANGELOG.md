@@ -4,6 +4,103 @@ All notable changes to **Workstation Showcase** (`workstation_showcase`) are rec
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow the mod's own `0.x` numbering.
 
+## 0.4.0 — 2026-12-22
+
+Easy Magic configuration: the re-roll toggle and its lapis/XP price plus the two
+bookshelf rules now live in the existing `workstation_showcase-server.toml`. Every
+default equals the upstream Easy Magic default and the 0.3.0 behaviour, so an existing
+config or a default install behaves exactly as before. The 0.1.0–0.3.0 release assets
+and notes are unchanged and are not re-issued.
+
+### Added
+
+- **Five Easy Magic server-config keys** (flat in `workstation_showcase-server.toml`,
+  names matching upstream, hot-reloaded with the rest of the file, unknown keys ignored,
+  missing keys = defaults, old 0.3.0 files keep working):
+  - `reroll_enchantments = true`: `false` hides the re-roll button, ignores its click on
+    the client and makes the server refuse button 4 on the enchanting menu without
+    changing the seed, lapis, levels, offers or clues.
+  - `reroll_catalyst_cost = 1` (0–64, clamped): lapis per re-roll; `0` needs no lapis.
+  - `reroll_experience_points_cost = 5` (minimum 0, clamped): experience points per
+    re-roll; `0` costs no points. The button, tooltip, affordability check and payment
+    all use the same configured values.
+  - `lenient_bookshelves = true`: `false` uses the engine's vanilla bookshelf count
+    (`#minecraft:enchantment_power_transmitter` + enchant-power bonus) instead of the
+    lenient ring; the server count and the client count share the setting.
+  - `chiseled_bookshelf_enchanting_power = "FACING"`: `NONE` (vanilla), `FACING` (shelf
+    faces the table) or `ALL` (any facing); shared by the server count and the client
+    count, with the middle-block check following `lenient_bookshelves`.
+- **`easy_magic()` accessor and `EasyMagic::reroll_affordable`** in the mod crate; the
+  injected `magic_client` and `workshow` modules read them each draw/click/re-roll/count,
+  so a singleplayer/LAN-host config change applies to both sides without a restart.
+  `anvil_rules_enabled` remains anvil-only and does not switch Easy Magic off.
+- **Zero-cost UI:** a zero lapis/XP cost is omitted from the button orbs and the tooltip;
+  a non-zero lapis cost uses the `%s Lapis Lazuli` form when it is not 1.
+- **Two unit tests** (`23` total): `easy_magic_config_defaults_old_files_and_ranges`
+  (defaults, old/empty files, flat and sectioned keys, unknown keys, invalid/repeated
+  values, clamps, enum spellings) and
+  `reroll_affordability_covers_zero_cost_and_disabled` (catalyst 0/1/2, XP 0/5/10,
+  creative, both zero, disabled). The existing 21 tests still pass.
+- **README:** Easy Magic config table, default/range/enum semantics, `lenient=false`
+  vanilla count, chiseled `NONE`/`FACING`/`ALL`, zero-cost behaviour, the LAN-guest /
+  dedicated-server "uses defaults, server authoritative" limit, `menu.info.bookcases`
+  local-count note, and the not-implemented list (`enchantment_hint`,
+  `dedicated_reroll_catalyst` third slot, `rerolling_takes_enchantment_levels`,
+  `max_enchanting_power`, client rendering options).
+
+### Changed
+
+- Version **0.4.0** in `Cargo.toml`, `Cargo.lock` and `horizon-mod.toml`.
+- README wording narrowed from "the Easy Magic part has no configurable settings" to
+  "the five fee/button/bookshelf keys are configurable with upstream defaults; hint,
+  third slot and client rendering modes are not implemented".
+- `anvil-log.txt` path comment in `src/anvil_rules.rs` corrected to
+  `horizon-mod-data/workstation_showcase/anvil-log.txt`; `magic_power` / `magic_chiseled`
+  / `magic_reroll` comments describe the configured behaviour.
+- **No new mixins or functions:** still **17 mixins patching 16 client functions**,
+  3 modules, same pinned Nightly/Mixins.
+
+### Verified
+
+- Default config: 2 bookshelves (one blocked by a stone slab, one open) + facing
+  chiseled shelf with 6 books → `bookcases = 4`; re-roll takes 1 lapis + 5 XP points;
+  `&a` anvil rename still gives `钻石剑§aCfgTest`, level unchanged, refund logged, and
+  `anvil-log.txt` lines are still written.
+- Custom matrix by hot reload: `catalyst=2` takes 2 lapis; `catalyst=0, xp=5` works with
+  no lapis stack; `xp=0` leaves XP unchanged; `xp=10` takes 10 points; `0/0` is free;
+  `reroll_enchantments=false` hides the button and a click changes nothing; re-enabling
+  restores the button/tooltip and re-roll. `lenient=false` gives `bookcases = 3` vs
+  `4`; chiseled `FACING/ALL/NONE` gives `4/5/2` (with the non-facing 3-book shelf), and
+  restoring `FACING` returns `4`.
+- 23 unit tests, `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo horizon-mod build` + `check`, and official 0.2.110 native build
+  (17 mixins / 16 functions) all pass.
+
+### Known issues and limits
+
+- **LAN guest / dedicated-server non-default config:** the mod only registers a `Server`
+  config; a guest or dedicated client does not receive the host's values and uses the
+  defaults for the button/tooltip/affordability/local `bookcases`, while the host/server
+  enforces its real config. Default-config LAN behaviour is unchanged (0.3.0 verified);
+  a non-default host config can make a guest see a refused button (no charge) or miss a
+  free/cheaper re-roll, and its `bookcases` may differ. No config-sync payload in 0.4.0.
+- A guest clicking while the host has `reroll_enchantments = false`, non-default LAN
+  guests, dedicated servers, and the 0.3.0 `§`-name/wear/iron-block/old-`dim` paths were
+  not re-run in 0.4.0 (the latter code is unchanged; `&a` rename/refund was re-checked).
+- Re-opening the same enchanting menu alone does not recompute offers/bookcases until a
+  slot changes or a re-roll happens (vanilla menu behaviour); config edits are read
+  within about a second and apply to the next draw/click/re-roll/recompute.
+- `enchantment_hint`, `dedicated_reroll_catalyst` (third slot),
+  `rerolling_takes_enchantment_levels`, `max_enchanting_power` and the upstream client
+  rendering/tooltip options remain unimplemented; bookshelf power in the count is still
+  uncapped (offers cap at 15).
+- `lenient_bookshelves = true` still replaces the vanilla transmitter/enchant-power
+  path and does not honour modded power providers (unchanged from 0.3.0); with `false`
+  the vanilla engine count runs.
+- The 0.3.0 known limits for `§`-name scope, singleplayer `/reload` `supported_items`,
+  portable stations and the anvil log's per-keystroke I/O remain; `log_anvil_operations`
+  still defaults to `true`.
+
 ## 0.3.0 — 2026-12-22
 
 Fixes the `§` formatted-name rewrite found in QA, unifies the wear config parser,
