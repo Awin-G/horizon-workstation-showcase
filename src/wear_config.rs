@@ -1,11 +1,13 @@
 // Support module injected as `crate::game::native_configs::ws_config`.
 //
 // The anvil wear override runs inside the game crate (a mixin in
-// `stations.rs`) and cannot call the mod's hooks. It reads the two wear keys
+// `stations.rs`) and cannot call the mod's hooks. It reads the three wear keys
 // from the server config text the game has already loaded and hot-reloads
-// (`native_configs.rs`); that is the same text the mod's `config_reloading`
-// hook receives, so editing the file while a world is open is picked up the
-// next time the game reads it.
+// (`native_configs.rs`) through the mod crate's public `parse_wear_settings`,
+// so comments, quoted `#`, repeated keys and invalid booleans/numbers follow
+// the same rules as the mod's own config parser. That is the same text the
+// mod's `config_reloading` hook receives, so editing the file while a world is
+// open is picked up the next time the game reads it.
 use super::Game;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,39 +29,28 @@ pub(crate) fn take_rename_only() -> bool {
 /// `anvil_rules_enabled`, `anvil_break_chance` and `risk_free_anvil_renaming`
 /// from the loaded server config: vanilla (0.12, never risk-free) when the
 /// rules are disabled or no config is loaded yet, the Easy Anvils defaults
-/// otherwise.
+/// otherwise. The text goes through the mod's own `parse_wear_settings`, so
+/// comments, quoted `#`, repeated keys and invalid booleans/numbers behave
+/// exactly as the anvil cost config does.
 pub(crate) fn wear_settings(game: &Game<'_>) -> (f32, bool) {
-    let mut enabled = true;
-    let mut chance = 0.05f32;
-    let mut risk_free = true;
+    let mut wear = (true, 0.05f32, true);
     for tracked in &game.native_configs.files {
         let config = &tracked.config;
         if config.mod_id != MOD_ID || config.kind != mod_api::ConfigKind::Server {
             continue;
         }
-        for line in config.text.lines() {
-            let line = line.split('#').next().unwrap_or("").trim();
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let value = value.trim().trim_matches('"');
-            match key.trim() {
-                "anvil_rules_enabled" => enabled = value != "false",
-                "anvil_break_chance" => {
-                    if let Ok(v) = value.parse::<f32>()
-                        && v.is_finite()
-                    {
-                        chance = v.clamp(0.0, 1.0);
-                    }
-                }
-                "risk_free_anvil_renaming" => risk_free = value != "false",
-                _ => {}
-            }
-        }
+        wear = mod_workstation_showcase::parse_wear_settings(&config.text);
     }
-    if enabled {
-        (chance, risk_free)
+    if wear.0 {
+        (wear.1, wear.2)
     } else {
         (0.12, false)
     }
+}
+
+/// Drop the pending rename-only note when the server/world stops and its
+/// configs unload; the flag is per take and must not outlive the world (a
+/// portable station or a no-remote local take can leave it set otherwise).
+pub(crate) fn reset() {
+    RENAME_ONLY.store(false, Ordering::Relaxed);
 }

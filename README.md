@@ -10,7 +10,7 @@ blocks or items are added — the three stations are the vanilla `minecraft:*` b
 | | |
 |---|---|
 | Mod id | `workstation_showcase` |
-| Version | `0.2.0` |
+| Version | `0.3.0` |
 | Horizon | 26.3, native API 0.2; pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29` and Mixins `4b21053b491513f3991272cca1898e39889de06c` |
 | Side | both (client hooks and rendering; server-side rules) |
 | Licence | MPL-2.0 |
@@ -26,7 +26,9 @@ blocks or items are added — the three stations are the vanilla `minecraft:*` b
 > 的 `easymagic` 不能同装；与 `toocheap`、`bebpm` 功能重叠但未联合测试，建议每个领域只留一个。
 > 0.2.0 修复旧原型条目缺 `dim` 不渲染、数据包更新后附魔快照不刷新、服务端附魔台
 > `menu.info.bookcases` 读 0，并把免费改名退款与铁块修复收紧到集成服 owner，修正
-> LAN 访客/专用服的行为与文档一致性；详见 `CHANGELOG.md`。
+> LAN 访客/专用服的行为与文档一致性；0.3.0 修复带 `§` 格式名称的物品重放铁砧被改写
+> （`钻石剑Foo§a` → `钻石剑Fooa`），统一 wear 配置解析、补习性状态清理，并新增
+> `log_anvil_operations` 日志开关；详见 `CHANGELOG.md`。
 
 ## What it does
 
@@ -121,6 +123,14 @@ available in config:
   (`anvil_update` records the player, block, inputs and output); a vanilla rename on a
   LAN guest or dedicated server, or a repair/enchant that merely costs 1 level, is never
   refunded.
+- **`§` names survive the anvil:** an item whose custom name already contains legacy `§`
+  formatting codes (for example `钻石剑Foo§a`) keeps that name when it is put back in
+  the anvil, taken out unchanged, right-clicked with a right input or renamed further.
+  The client sends valid `§x` codes in the rename text as `&x`; the mod's model turns
+  them back into `§` instead of letting Horizon's rename filter strip them. This applies
+  on the integrated server's owner path with the rules and `renaming_supports_formatting`
+  enabled; LAN guests/dedicated servers keep Horizon's vanilla stripping (the old
+  `钻石剑Foo§a` → `钻石剑Fooa` behaviour). See [Limitations](#limitations).
 - **`&` formatting codes** in a renamed item become `§` codes (`renaming_supports_formatting`)
   — a Workstation Showcase extension: Easy Anvils 26.3 accepts literal `§` codes in the
   rename box, while this mod also converts `&` codes.
@@ -130,11 +140,13 @@ available in config:
   server gets the vanilla click.
 - **Anvil wear:** a survival take wears the anvil by one stage (and a damaged anvil
   breaks) with a configurable chance, `anvil_break_chance = 0.05` instead of vanilla's
-  0.12. A rename-only take (no right input; custom name changed or cleared) never wears
-  the anvil while `risk_free_anvil_renaming = true`; renaming together with a repair or
-  enchantment still wears it. Creative takes never wear the anvil. The take is handled on
-  the server side (singleplayer's integrated server and the same LAN/dedicated server
-  path); `anvil_rules_enabled = false` keeps vanilla wear.
+  0.12. A rename-only take (no right input; custom name changed or cleared, or a
+  `§`-formatted name re-placed with no visible change) never wears the anvil while
+  `risk_free_anvil_renaming = true`; renaming together with a repair or enchantment
+  still wears it. Creative takes never wear the anvil; a portable anvil (opened by a mod
+  with no block) is not worn by this mod. The take is handled on the server side
+  (singleplayer's integrated server and the same LAN/dedicated server path);
+  `anvil_rules_enabled = false` keeps vanilla wear.
 - **Configuration hot-reload:** settings are re-read about once a second, so rules can be
   switched off and on without restarting. `anvil_rules_enabled = false` makes every anvil
   hook a no-op and returns the anvil to vanilla behaviour. Leaving a world drops its
@@ -189,9 +201,9 @@ does; that is the engine's behaviour, not a mod defect.
    of their pinned Horizon build and run with the same access to your computer as the
    game.
 
-**Launcher version note (2026-12-21).** This mod contains 15 mixins and 3 modules. The
+**Launcher version note (2026-12-21).** This mod contains 17 mixins and 3 modules. The
 official Horizon launcher **0.2.110** installs it from GitHub, native-builds it and runs
-it (verified; see [Verification](#verification-020)); use 0.2.110 if you have it. The
+it (verified; see [Verification](#verification-030)); use 0.2.110 if you have it. The
 current launcher **0.2.111** cannot native-build a mod that contains mixins at the time of
 writing: its released tool list does not pin the Mixins tool revision this package pins
 (`4b21053b491513f3991272cca1898e39889de06c`), tracked upstream as
@@ -249,8 +261,9 @@ defaults).
 | `repair_with_other_item_bonus_durability` | `0.12` | Bonus durability fraction when combining two items. |
 | `anvil_repairing` | `true` | Right-click a damaged/chipped anvil with an iron block to repair one stage (integrated-server owner; creative does not consume the block). |
 | `anvil_break_chance` | `0.05` | Chance (0.0–1.0) that a survival anvil take wears the anvil a stage, or breaks a damaged one. Vanilla is 0.12; 0.0 never wears. `anvil_rules_enabled = false` keeps vanilla. |
-| `risk_free_anvil_renaming` | `true` | A rename-only take (no right input, custom name changed or cleared) never wears the anvil. Renaming with a repair/enchantment still wears it. |
-| `renaming_supports_formatting` | `true` | `§` formatting codes are kept in renamed items and `&` codes are converted to `§` (a Workstation Showcase extension to Easy Anvils' formatting support). |
+| `risk_free_anvil_renaming` | `true` | A rename-only take (no right input; changed/cleared name, or a `§`-formatted name re-placed unchanged) never wears the anvil. Renaming with a repair/enchantment still wears it. |
+| `renaming_supports_formatting` | `true` | `§` formatting codes are kept in renamed items and `&` codes are converted to `§` (a Workstation Showcase extension to Easy Anvils' formatting support). Also required for the `§`-name transport that stops re-placed `§` names being rewritten. |
+| `log_anvil_operations` | `true` | Write anvil update/repair/refund lines to the mod's own `anvil-log.txt` (evidence trail, 120 KiB cap). `false` skips every log read/write, including the per-keystroke update lines of the rename box. |
 
 ## Compatibility
 
@@ -270,7 +283,7 @@ defaults).
   ring only counts the vanilla 5×5 ring two blocks out (ignoring a non-full block between)
   and adds facing chiseled bookshelves. Recommended: keep only one mod responsible for
   enchanting power.
-- **Other mods that use mixins on the same engine functions:** this mod patches 14
+- **Other mods that use mixins on the same engine functions:** this mod patches 16
   client functions (listed in [Development](#development)) and uses three injected
   modules. Another mod that patches the same functions with mixins could conflict; no
   other mod was tested alongside it. Mods that only use hooks (for example Silly Moves,
@@ -357,12 +370,31 @@ this mod is an add-on for it.
   The refund is tied to the exact free-rename operation the mod priced; a vanilla rename
   on a LAN guest or dedicated server, or an operation whose price merely happens to be 1
   level, is not refunded.
+- **`§` names and the rename box:** on the integrated-server owner path with the rules
+  and `renaming_supports_formatting` on, valid legacy `§x` codes in the rename text are
+  sent as `&x` and converted back, so a `§`-formatted custom name is kept when the item
+  is put back in the anvil unchanged, with a right input, edited further, or cleared.
+  An unchanged re-place counts as a free rename (cost 1 level, refunded on take) and is
+  risk-free; clearing or a real `&` rename behaves as before. Outside that path — rules
+  off, `renaming_supports_formatting = false`, a LAN guest or a dedicated server — the
+  packet is left to Horizon's vanilla rename filter, which strips literal `§` (so
+  `钻石剑Foo§a` can still become `钻石剑Fooa` there; that engine behaviour cannot be
+  changed from a hook). Items whose enchantments are outside the runtime snapshot are
+  merged by vanilla; their `§` transport is converted back on the vanilla result.
 - **Anvil wear scope:** the configured break chance and risk-free renames run on the
   server side of the take (singleplayer's integrated server and the same LAN/dedicated
   server path; tested in singleplayer, LAN guests and dedicated servers were not run).
-  "Rename-only" means no right input and a changed or cleared custom name; a rename done
-  together with a repair or enchantment still uses `anvil_break_chance`. A remote
-  client's own wear prediction is not changed (the server's block update corrects it).
+  "Rename-only" means no right input and a changed or cleared custom name (or a
+  `§`-formatted name re-placed with no visible change); a rename done together with a
+  repair or enchantment still uses `anvil_break_chance`. A remote client does not
+  predict anvil wear; the server's block update sets the block. A portable station (a
+  mod-opened anvil with no block) never calls the wear path here, and the pending
+  rename-only note is cleared when a world stops.
+- **Anvil log:** with `log_anvil_operations = true` (default) every server-side
+  `anvil_update` writes a line to `horizon-mod-data/workstation_showcase/anvil-log.txt`,
+  including each keystroke while typing a name in the rename box (the log file is read
+  and rewritten on the main thread, capped at 120 KiB). Set `log_anvil_operations =
+  false` to skip all log reads/writes; the anvil rules themselves are unaffected.
 - **Old saves and old entries:** entries written before the `dim` field was added (0.1.0
   or the early prototype) are treated as part of the current dimension: they render in
   the world and keep, restore and drop normally; the missing `dim` is filled in the next
@@ -395,6 +427,61 @@ this mod is an add-on for it.
 - **Enchanting level deduction is vanilla** (`button + 1` levels and lapis), not a
   defect of this mod. See `CHANGELOG.md` / the research note for the comparison with
   vanilla 26.3.
+
+## Verification (0.3.0)
+
+- **Package and checker.** `cargo horizon-mod build` writes
+  `target/horizon-mod/workstation_showcase.hmod` as version `0.3.0` (with the known
+  direct-builder message for `[[native.mixin]]` packages after writing the package);
+  `cargo horizon-mod check` reports
+  `native-1/c666da0ce8ba97d5542e9d321d40f9df10455e29/4b21053b491513f3991272cca1898e39889de06c`,
+  exact-build-only. The package carries **17 mixins, 3 modules** and the updated README
+  and CHANGELOG. Its release asset size and SHA-256 are recorded on the release page and
+  in the registry entry when published (this README is inside the package, so the hash
+  cannot be written into it).
+- **Official launcher 0.2.110, Nightly `c666da0` (isolated home).** `native-build`
+  selected a `native-c666da0-…` version (`route: prebuilt`, `left_out: []`,
+  `horizon_mixins: 4b21053b491513f3991272cca1898e39889de06c`, mod
+  `workstation_showcase 0.3.0`), and the build log records **17 mixins patching 16
+  functions** without rebuilding the game (about 21 s). No 0.2.111 run is possible while
+  [horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626)
+  is open (mixin packages).
+- **In-game checks (same isolated 0.2.110 home, singleplayer integrated server).**
+  - *OOS-1 reproduced on 0.2.0*: splitting off a 0.2.0 save, giving
+    `diamond_sword[custom_name="钻石剑Foo§a"]` and `enchanted_book[stored_enchantments=
+    {unbreaking:1}]`, and putting both in the anvil made the server log
+    `name=Some("钻石剑Fooa")`; taking the result carried `钻石剑Fooa` (the `§a` was
+    rewritten) even though the prefill/box showed the raw name.
+  - *OOS-1 fixed on 0.3.0*: the same world after the version notice (`saved with 0.2.0,
+    now 0.3.0`; **Open Without a Backup**) with a fresh `§a`-named sword and right book:
+    the log shows the transported `name=Some("钻石剑Foo&a")`, the model keeps
+    `钻石剑Foo§a`, the result and carried stack are `钻石剑Foo§a` with `unbreaking 1`,
+    and the level cost is only the enchantment's 1 level.
+  - *`&` rename / refund regression*: a plain sword renamed `&aRegress` shows cost 1,
+    resolves to and carries `钻石剑§aRegress`, leaves level 30 → 30, and logs
+    `[craft] free rename refunded 1 level`.
+  - *Further edit of a formatted name*: typing `&b...` into the box of a `§a`-named
+    sword kept the existing formatting, logged the `&` transport, and carried
+    `钻石剑Foo§bBara` (no rewrite).
+  - *Wear + risk-free*: with `anvil_break_chance = 1.0` hot-reloaded, a rename-only take
+    of a formatted name left the (already chipped) anvil chipped; a following
+    enchantment merge take chipped → damaged, showing the chance took effect. The
+    rename-only take at level 30 stayed 30 (refund).
+  - *`log_anvil_operations = false`*: after hot-reloading the key to `false`, a rename
+    produced the result (`钻石剑§aNoLog`, cost 1) while `anvil-log.txt` stayed
+    byte-identical (98 lines / same SHA-256 before and after).
+  - Not re-run in 0.3.0: clearing the name through the control socket (the R6 QA I1
+    clear-name path is unchanged; this session's key/backspace simulation did not clear
+    the box), the iron-block repair (inventory slot placement blocked selecting a main-
+    inventory block; code unchanged from 0.2.0), and the old `dim` save (server.rs
+    unchanged from 0.2.0; R6 evidence applies).
+- **Local checks.** `cargo test` runs **21 unit tests** (all pass), adding coverage for
+  `parse_wear_settings` (shared comment/bool/number rules, quoted `false`, invalid
+  booleans, clamp, comment), `log_anvil_operations` parsing (default/override/invalid)
+  and `canonical_legacy_name` (`§A`/`§a`, visible-case preserving, `&` conversion).
+  `cargo fmt -- --check` and `cargo clippy --all-targets -- -D warnings` pass.
+- **0.1.0 / 0.2.0 releases are historical.** Their assets and published notes are not
+  changed or re-issued; the sections below keep their publication-time evidence.
 
 ## Verification (0.2.0)
 
@@ -531,15 +618,18 @@ from the official launcher.
   | `src/server.rs` | Injected module `workshow` in `lan_stations.rs`: chunk attachment, keep/restore/drop/watch, world rendering and re-roll handling |
   | `src/client.rs` | Injected module `magic_client` in `stations.rs`: re-roll button, lenient and chiseled bookshelf power, the server-side `bookcases` count |
   | `src/anvil_rules.rs` | Easy Anvils rules: cost model, free-rename refund ticket, `&` formatting, iron-block repair, hot-reloaded config, runtime enchantment snapshot and its lifecycle |
-  | `src/wear_config.rs` | Injected module `ws_config` in `native_configs.rs`: reads `anvil_break_chance`, `risk_free_anvil_renaming` and `anvil_rules_enabled` from the loaded server config for the anvil-wear mixins; holds the rename-only flag |
-  | `src/mixins/*.rs` | 15 helper bodies for the mixins below |
+  | `src/wear_config.rs` | Injected module `ws_config` in `native_configs.rs`: reads `anvil_rules_enabled`, `anvil_break_chance` and `risk_free_anvil_renaming` through the mod's `parse_wear_settings` for the anvil-wear mixins; holds and resets the rename-only note |
+  | `src/mixins/*.rs` | 17 helper bodies for the mixins below |
 
 - **Modules (`[[native.module]]`):** `workshow` → `horizon_client::game::lan_stations.rs`;
   `magic_client` → `horizon_client::game::blocks::stations.rs` (module path
   `crate::game::stations::magic_client`); `ws_config` →
   `horizon_client::game::modding/native_configs.rs` (module path
   `crate::game::native_configs::ws_config`).
-- **Mixins (`[[native.mixin]]`, 15):** `craft_keep` (HEAD `lan_crafting_removed`),
+- **Mixins (`[[native.mixin]]`, 17):** `lan_anvil_note` (HEAD `lan_station_combined`),
+  `anvil_used_head` (HEAD `anvil_used`), `wear_reset_on_server_stop` (HEAD
+  `native_configs_server_stop`), `anvil_rename_keep_formatting` (MODIFY_VARIABLE `name`
+  STORE in `remote_anvil_rename`), `craft_keep` (HEAD `lan_crafting_removed`),
   `craft_open` (HEAD `lan_open_crafting`, cancellable), `station_keep` (HEAD
   `lan_station_closed`), `station_restore` (HEAD `lan_send_station_as`), `watch` (HEAD
   `guest_pickups`), `render` (HEAD `block_item_display_geometry`), `magic_draw` (HEAD

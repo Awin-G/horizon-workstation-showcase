@@ -28,8 +28,10 @@
 //! * damaged/chipped anvils are repaired one stage by right-clicking with an
 //!   iron block (both sides cancel, server consumes one block).
 //!
-//! Not implemented here: the reduced anvil break chance (0.05) and risk-free
-//! renaming (only renaming never wears the anvil); these need a native mixin.
+//! Anvil wear (the reduced break chance 0.05 and risk-free rename-only takes)
+//! lives in `src/wear_config.rs` and the `lan_anvil_note` / `anvil_used_head` /
+//! `wear_reset_on_server_stop` mixins; the two wear keys are parsed with
+//! [`parse_wear_settings`].
 //!
 //! Configuration: `config/workstation_showcase-server.toml` (or the world's
 //! `serverconfig/workstation_showcase-server.toml`), hot-reloaded. All rules
@@ -95,6 +97,10 @@ anvil_break_chance = 0.05
 risk_free_anvil_renaming = true
 # `&` formatting codes in renamed items become `§` codes.
 renaming_supports_formatting = true
+# Write anvil operation lines to the mod's own data file (anvil-log.txt;
+# default true). false skips every log read/write, including the per-keystroke
+# update lines of the rename box.
+log_anvil_operations = true
 "#;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -135,6 +141,7 @@ struct Settings {
     repair_with_other_item_bonus_durability: f64,
     anvil_repairing: bool,
     renaming_supports_formatting: bool,
+    log_anvil_operations: bool,
 }
 
 impl Settings {
@@ -154,6 +161,7 @@ impl Settings {
         repair_with_other_item_bonus_durability: 0.12,
         anvil_repairing: true,
         renaming_supports_formatting: true,
+        log_anvil_operations: true,
     };
 }
 
@@ -161,6 +169,20 @@ static CONFIG: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 
 fn settings() -> Settings {
     CONFIG.lock().map(|c| *c).unwrap_or(Settings::DEFAULT)
+}
+
+/// Whether the client should send literal `§` codes from the anvil rename box
+/// as `&` codes (the mod turns them back into `§` when it models the result):
+/// only on the integrated server owner's client, with the rules and `&`
+/// formatting enabled and the enchantment snapshot available. Elsewhere
+/// (LAN guest, dedicated server, rules off) the rename packet is left exactly
+/// as Horizon's vanilla path expects, so no `&` text can leak into an item.
+pub fn preserve_section_names() -> bool {
+    let cfg = settings();
+    INTEGRATED_SERVER.load(Ordering::Relaxed)
+        && cfg.enabled
+        && cfg.renaming_supports_formatting
+        && runtime_enchantments().is_some()
 }
 
 /// What an `anvil_update` priced at 1 level only because `model.cost == 0`
@@ -270,6 +292,17 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
+/// The one boolean syntax both `parse_config` and `parse_wear_settings` use:
+/// exactly `true` or `false` (quotes already trimmed), anything else is
+/// invalid and keeps the previous/default value.
+fn parse_bool(unquoted: &str) -> Option<bool> {
+    match unquoted {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
 fn parse_config(text: &str) -> Settings {
     let mut cfg = Settings::DEFAULT;
     for line in text.lines() {
@@ -280,11 +313,7 @@ fn parse_config(text: &str) -> Settings {
         let key = key.trim();
         let value = value.trim();
         let unquoted = value.trim_matches('"');
-        let bool_value = match unquoted {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
-        };
+        let bool_value = parse_bool(unquoted);
         match key {
             "anvil_rules_enabled" => {
                 if let Some(v) = bool_value {
@@ -364,6 +393,11 @@ fn parse_config(text: &str) -> Settings {
                     cfg.renaming_supports_formatting = v;
                 }
             }
+            "log_anvil_operations" => {
+                if let Some(v) = bool_value {
+                    cfg.log_anvil_operations = v;
+                }
+            }
             // anvil_break_chance / risk_free_anvil_renaming are read from the
             // server config by the wear override (`src/wear_config.rs`), not by
             // this cost model; leave the settings alone here.
@@ -373,11 +407,58 @@ fn parse_config(text: &str) -> Settings {
     cfg
 }
 
+/// Parse the anvil-wear keys from a server config text with the same line,
+/// comment and boolean rules as [`parse_config`]: `#` only starts a comment
+/// outside quotes; a boolean is exactly `true` or `false` (optionally quoted);
+/// an invalid value keeps the previous/default value; a repeated key replaces
+/// it; unknown keys are ignored. The return is
+/// `(anvil_rules_enabled, anvil_break_chance, risk_free_anvil_renaming)`.
+/// The `ws_config` support module calls this so the wear override and the mod
+/// hooks can never disagree on a config value.
+pub fn parse_wear_settings(text: &str) -> (bool, f32, bool) {
+    let mut enabled = true;
+    let mut chance = 0.05f32;
+    let mut risk_free = true;
+    for line in text.lines() {
+        let line = strip_comment(line).trim();
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        let unquoted = value.trim_matches('"');
+        let bool_value = parse_bool(unquoted);
+        match key.trim() {
+            "anvil_rules_enabled" => {
+                if let Some(v) = bool_value {
+                    enabled = v;
+                }
+            }
+            "anvil_break_chance" => {
+                if let Ok(v) = unquoted.parse::<f32>()
+                    && v.is_finite()
+                {
+                    chance = v.clamp(0.0, 1.0);
+                }
+            }
+            "risk_free_anvil_renaming" => {
+                if let Some(v) = bool_value {
+                    risk_free = v;
+                }
+            }
+            _ => {}
+        }
+    }
+    (enabled, chance, risk_free)
+}
+
 // ---------------------------------------------------------------- diagnostics
 
 /// Appends one line to `horizon-mod-data/easy_anvils/anvil-log.txt` in the game
 /// directory. The log is the mod's own evidence trail; it is capped at 120 KiB.
 fn log_line(host: &dyn ServerHost, message: &str) {
+    if !settings().log_anvil_operations {
+        return;
+    }
     let Ok(path) = ConfigPath::new(LOG_FILE) else {
         return;
     };
@@ -597,6 +678,24 @@ fn apply_formatting(name: &str) -> String {
             }
         }
         out.push(ch);
+    }
+    out
+}
+
+/// Compare legacy names with their `§` code letters case-folded, so `§A` and
+/// `§a` (the same colour) compare equal while visible characters keep their
+/// case.
+fn canonical_legacy_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars();
+    while let Some(ch) = chars.next() {
+        out.push(ch);
+        if ch == '§' {
+            match chars.next() {
+                Some(code) => out.push(code.to_ascii_lowercase()),
+                None => break,
+            }
+        }
     }
     out
 }
@@ -1247,6 +1346,36 @@ pub(crate) fn anvil_update(host: HostSide<'_>, event: &mut AnvilUpdateEvent<'_>)
     );
 
     let Some(model) = model else {
+        // A model can be skipped for an item whose enchantments are outside
+        // the snapshot (vanilla merges it). The client sends valid `§x` codes
+        // as `&x` on the integrated-owner path so Horizon's rename filter does
+        // not strip them; restore that `§` name on the vanilla output so no
+        // `&a` transport text leaks into the item. When the formatted text
+        // only differs in format-code case, the item's own raw name wins.
+        // (Known modelled items never reach this branch for that text: their
+        // model writes the `§` name itself.)
+        if cfg.renaming_supports_formatting
+            && let Some(name) = update.name.as_deref()
+            && !is_blank(name)
+        {
+            let formatted = apply_formatting(name);
+            let restored = custom_name_raw(&update.left)
+                .filter(|raw| canonical_legacy_name(raw) == canonical_legacy_name(&formatted))
+                .unwrap_or(formatted);
+            if restored != name
+                && let Some(output) = update.output.as_ref()
+            {
+                let mut patched = output.clone();
+                let mut patch = patch_of(&patched);
+                patch.insert(
+                    "minecraft:custom_name".into(),
+                    Tag::String(restored.as_str().into()),
+                );
+                if patched.set_components(patch).is_ok() {
+                    update.output = Some(patched);
+                }
+            }
+        }
         if let Some(server) = &server {
             log_line(*server, &summary);
         }
@@ -1487,6 +1616,7 @@ repair_with_other_item_cost = 4
 repair_with_other_item_bonus_durability = 0.2
 anvil_repairing = false
 renaming_supports_formatting = false
+log_anvil_operations = false
 "#,
         );
         assert!(!cfg.enabled);
@@ -1504,6 +1634,7 @@ renaming_supports_formatting = false
         assert_eq!(cfg.repair_with_other_item_bonus_durability, 0.2);
         assert!(!cfg.anvil_repairing);
         assert!(!cfg.renaming_supports_formatting);
+        assert!(!cfg.log_anvil_operations);
     }
 
     #[test]
@@ -1550,6 +1681,7 @@ repair_with_other_item_cost = -1
 repair_with_other_item_bonus_durability = -0.5
 anvil_repairing = 0
 renaming_supports_formatting = off
+log_anvil_operations = 0
 this key is not an assignment
 "#,
         );
@@ -1568,6 +1700,45 @@ this key is not an assignment
         assert_eq!(cfg.repair_with_other_item_bonus_durability, 0.0);
         assert!(cfg.anvil_repairing);
         assert!(cfg.renaming_supports_formatting);
+        assert!(cfg.log_anvil_operations);
+    }
+
+    #[test]
+    fn wear_settings_share_the_config_parsers_rules() {
+        assert_eq!(parse_wear_settings(""), (true, 0.05, true));
+        // Invalid booleans keep the previous value (they are not `!= "false"`),
+        // invalid/non-finite chances keep the previous one, a repeated key
+        // replaces a valid earlier value, and `#` starts a comment.
+        let (enabled, chance, risk_free) = parse_wear_settings(
+            r#"
+anvil_rules_enabled = false
+anvil_rules_enabled = FALSE
+anvil_break_chance = 0.5 # inline comment
+anvil_break_chance = banana
+anvil_break_chance = inf
+anvil_break_chance = -2.0
+anvil_break_chance = 0.75
+risk_free_anvil_renaming = false
+risk_free_anvil_renaming = maybe
+"#,
+        );
+        assert!(!enabled);
+        assert_eq!(chance, 0.75);
+        assert!(!risk_free);
+
+        let (enabled, chance, risk_free) = parse_wear_settings(
+            r#"
+anvil_rules_enabled = "false" # quoted still a boolean
+anvil_break_chance = 2.5
+risk_free_anvil_renaming = "true"
+"#,
+        );
+        assert!(!enabled);
+        assert_eq!(chance, 1.0);
+        assert!(risk_free);
+        // An invalid only at the first occurrence leaves the default.
+        let (_, chance, _) = parse_wear_settings("anvil_break_chance = NaN");
+        assert_eq!(chance, 0.05);
     }
 
     #[test]
@@ -1938,5 +2109,25 @@ some_future_key = "value"
         assert!(!take_snapshot_dirty());
         assert!(runtime_enchantments().is_none());
         assert!(!take_matching_free_rename(&ticket));
+    }
+
+    #[test]
+    fn legacy_name_comparison_folds_only_format_codes() {
+        assert_eq!(canonical_legacy_name("钻石剑Foo§a"), "钻石剑Foo§a");
+        assert_eq!(canonical_legacy_name("钻石剑Foo§A"), "钻石剑Foo§a");
+        assert_eq!(canonical_legacy_name("§l§OHello§R"), "§l§oHello§r");
+        assert_eq!(canonical_legacy_name("Foo"), "Foo");
+        assert_eq!(canonical_legacy_name("Foo§"), "Foo§");
+        // `&` input becomes `§` before comparison, so a formatted re-place and
+        // an `&`-typing rename compare against the item's own raw name.
+        assert_eq!(
+            canonical_legacy_name(&apply_formatting("&aFoo")),
+            canonical_legacy_name("§aFoo")
+        );
+        assert_ne!(
+            canonical_legacy_name(&apply_formatting("&aFoo")),
+            canonical_legacy_name("Foo")
+        );
+        assert_ne!(canonical_legacy_name("Foo"), canonical_legacy_name("foo"));
     }
 }

@@ -10,7 +10,7 @@
 #   clients seeing that chunk).
 id = "workstation_showcase"
 name = "Workstation Showcase"
-version = "0.2.0"
+version = "0.3.0"
 description = "Keeps items in the vanilla crafting table, anvil and enchanting table: close the screen and they stay in the block; reopen and they return; they are displayed on the block, drop when it breaks, and survive a reload. Adds the Easy Magic re-roll and lenient/chiseled bookshelves and the Easy Anvils cost, rename and repair rules."
 authors = ["Awin-G", "Fuzs", "lavoide"]
 license = "MPL-2.0"
@@ -58,6 +58,8 @@ kind = "HEAD"
 target = "horizon_client::game::lan_stations::Game<'_>::lan_station_combined"
 helper = "src/mixins/lan_anvil_note.rs"
 bindings = [
+  { name = "game", ty = "&Game<'_>", value = "&*self" },
+  { name = "conn", ty = "u32", value = "conn" },
   { name = "gs", ty = "&mut GuestStation", value = "gs" },
   { name = "craft", ty = "Option<&AnvilCraft>", value = "craft" },
 ]
@@ -74,6 +76,30 @@ bindings = [
   { name = "pos", ty = "[i32; 3]", value = "pos" },
   { name = "creative", ty = "bool", value = "creative" },
 ]
+
+# Drop the rename-only note when a server/world stops and its configs unload;
+# a portable station or a no-remote local take never consumes it.
+[[native.mixin]]
+id = "wear_reset_on_server_stop"
+kind = "HEAD"
+target = "horizon_client::game::native_configs::Game<'_>::native_configs_server_stop"
+helper = "src/mixins/wear_reset_on_server_stop.rs"
+
+# The anvil rename box prefills an item's raw custom name (`§` included), and
+# Horizon's `Menu::rename` strips `§` like vanilla's filterText, rewriting
+# `钻石剑Foo§a` to `钻石剑Fooa` when the item is put back in the anvil. Send
+# valid `§x` codes as `&x` (the mod model turns `&` codes back into `§`); the
+# helper only encodes when the integrated-server owner's rules will model the
+# result, so LAN guests/dedicated servers keep Horizon's vanilla behaviour.
+[[native.mixin]]
+id = "anvil_rename_keep_formatting"
+kind = "MODIFY_VARIABLE"
+target = "horizon_client::game::remote_stations::Game<'_>::remote_anvil_rename"
+variable = { name = "name", ordinal = 0, at = "STORE" }
+require = 1
+ordinal = 0
+helper = "src/mixins/anvil_rename_keep_formatting.rs"
+bindings = [{ name = "value", ty = "String", value = "$value" }]
 
 # Crafting table: keep the grid on close, put it back on open.
 [[native.mixin]]

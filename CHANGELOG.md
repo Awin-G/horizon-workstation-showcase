@@ -4,6 +4,79 @@ All notable changes to **Workstation Showcase** (`workstation_showcase`) are rec
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow the mod's own `0.x` numbering.
 
+## 0.3.0 — 2026-12-22
+
+Fixes the `§` formatted-name rewrite found in QA, unifies the wear config parser,
+cleans up the rename-only wear note, and adds a switch for the diagnostic anvil log.
+The 0.1.0 and 0.2.0 release assets and notes are unchanged and are not re-issued.
+
+### Fixed
+
+- **Re-placing an item with a `§`-formatted custom name no longer rewrites it.**
+  Horizon's `Menu::rename` applies vanilla's `filterText`, stripping `§`, while the
+  client's rename box prefills the raw name (`钻石剑Foo§a`); the stripped server text
+  (`钻石剑Fooa`) then differed from the hover name and was written back when the item
+  was put in the anvil. On the integrated-server owner path with the rules and
+  `renaming_supports_formatting` enabled, the client now sends valid legacy `§x` codes
+  in the rename text as `&x` (a `MODIFY_VARIABLE` mixin on `remote_anvil_rename`), and
+  the anvil model turns them back into `§`. A `§`-formatted item survives being put
+  back unchanged, combined with a right input, or edited further; the old
+  `§aFoo` → `Fooa` rewrite is gone. `&`→`§` typing, clearing a name, right-input
+  merges, the exact free-rename refund ticket and old saves keep working.
+  LAN guests, dedicated servers, rules-off and `renaming_supports_formatting = false`
+  keep Horizon's vanilla filter (documented limit); for items whose enchantments are
+  outside the runtime snapshot, the vanilla-merged output gets the transported `§`
+  name restored instead of leaking `&` text.
+- **Wear config parsing matches the mod's config parser.** `wear_config` now calls
+  the mod's public `parse_wear_settings` instead of its own `!= "false"` line parser:
+  exact `true`/`false`, quoted values, `#` comments (outside quotes), repeated keys
+  (last valid wins), invalid booleans/numbers keeping the previous value, finite
+  `0.0–1.0` clamp, `anvil_rules_enabled = false` → vanilla 0.12/non-risk-free.
+- **Rename-only wear note no longer leaks from portable stations or across worlds.**
+  `lan_anvil_note` leaves the note false for portable stations (which never call
+  `anvil_used`); `wear_reset_on_server_stop` clears it when a world stops and its
+  configs unload; a `§`-formatted name re-placed with no visible change is treated as
+  rename-only (risk-free) even though the transported text differs on the wire.
+- **Docs:** replaced the 0.2.0 known-issue entry with the fix, corrected the wear-scope
+  wording (a remote client does not predict wear), added the `§`-name scope, portable
+  station and log-IO notes, and the `log_anvil_operations` setting.
+
+### Added
+
+- **`log_anvil_operations`** (default `true`, in the server config): when `false`,
+  `anvil-log.txt` is not read or written at all, including the per-keystroke update
+  lines from the rename box; the anvil rules and results are unchanged.
+- **21 unit tests** (two more than 0.2.0): `parse_wear_settings` (shared comments,
+  quoted `false`, invalid booleans/numbers, repeated keys, clamp), `log_anvil_operations`
+  parsing, and `canonical_legacy_name` (case-folding only format codes, `&` transport
+  comparison).
+- **Three new mixins:** `anvil_rename_keep_formatting` (`MODIFY_VARIABLE` `name` store in
+  `remote_anvil_rename`), `wear_reset_on_server_stop` (HEAD `native_configs_server_stop`);
+  `lan_anvil_note` now also binds `game`/`conn` for the portable check. The package has
+  **17 mixins patching 16 client functions**, 3 modules.
+
+### Changed
+
+- Version **0.3.0** in `Cargo.toml`, `Cargo.lock` and `horizon-mod.toml`.
+- README verification section for 0.3.0 (21 tests, 17/16 mixins/functions, OOS-1 baseline
+  vs fixed in-game evidence, wear/risk-free, `log_anvil_operations=false`, `&` refund).
+- The 0.1.0 and 0.2.0 release notes/assets stay historical; no 0.2.111 run is possible
+  while horizon#25626 is open.
+
+### Known issues and limits
+
+- **`§` name preservation is scoped** to the integrated-server owner path with
+  `anvil_rules_enabled` and `renaming_supports_formatting` on; LAN guests and dedicated
+  servers keep Horizon's vanilla stripping (and the old rewrite). Clearing a name,
+  iron-block repair, old-`dim` saves and LAN/dedicated paths were not re-run in 0.3.0
+  (unchanged code; R6 QA covered them; clear-name control-socket input was unreliable
+  this session).
+- A `§`-formatted name re-placed unchanged on the owner path counts as a free rename
+  (1 level shown, refunded on take, net 0) rather than producing no result.
+- The singleplayer `/reload` `supported_items` limit (Horizon client API) and the
+  `menu.info.bookcases` LAN-guest local-count note from 0.2.0 remain.
+- Portable stations, LAN guests and dedicated servers were still not exercised in game.
+
 ## 0.2.0 — 2026-12-21
 
 Fixes for the defects found in the 0.1.0 QA and review, plus the first unit tests and a

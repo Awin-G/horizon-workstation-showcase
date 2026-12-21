@@ -8,6 +8,8 @@
 //! `crate::game::lan_stations::workshow`, driven by the `[[native.mixin]]` and
 //! `[[native.module]]` rows in `horizon-mod.toml`.
 mod anvil_rules;
+pub use anvil_rules::parse_wear_settings;
+pub use anvil_rules::preserve_section_names;
 
 use mod_api::{self, Hooks};
 
