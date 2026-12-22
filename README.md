@@ -219,16 +219,15 @@ does; that is the engine's behaviour, not a mod defect.
    of their pinned Horizon build and run with the same access to your computer as the
    game.
 
-**Launcher version note (2026-12-21).** This mod contains 19 mixins and 3 modules. The
-official Horizon launcher **0.2.110** installs it from GitHub, native-builds it and runs
-it (verified; see [Verification](#verification-030)); use 0.2.110 if you have it. The
-current launcher **0.2.111** cannot native-build a mod that contains mixins at the time of
-writing: its released tool list does not pin the Mixins tool revision this package pins
-(`4b21053b491513f3991272cca1898e39889de06c`), tracked upstream as
-[horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626). Once
-that list includes `4b21053b491513f3991272cca1898e39889de06c` (or the issue is fixed), the same package should build on
-0.2.111 as well. Mods without mixins — for example Silly Moves — are unaffected and build
-on 0.2.111.
+**Launcher version note (updated 2026-12-22).** This mod contains 19 mixins and 3
+modules. The official Horizon launcher **0.2.110** installs it from GitHub, native-builds
+it and runs it (verified; see [Verification](#verification-030)). The mixin pin gap
+([horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626)) is
+now closed: the live releases list pins `4b21053b491513f3991272cca1898e39889de06c`, and
+launcher **0.2.112** was verified to native-build this package (`route: prebuilt`,
+`left_out: []`, 19 mixins patching 17 functions, `native-c666da0-bd1c3f4da59f`) on
+Horizon 26.3 Nightly `c666da0`. Mods without mixins — for example Silly Moves — build on
+0.2.111 and later as well.
 
 The release is built for Horizon 26.3 Nightly `c666da0`
 (`c666da0ce8ba97d5542e9d321d40f9df10455e29`) with Mixins
@@ -540,6 +539,11 @@ this mod is an add-on for it.
     open while the menu still showed the ghost result (client facts unchanged for a
     tag-only override).
   - No panic/FATAL/ERROR in the client logs; sessions quit with rc=0.
+- **Launcher 0.2.112 after #25626 closed (2026-12-22).** With the live releases list
+  now pinning `4b21053b491513f3991272cca1898e39889de06c`, official launcher 0.2.112
+  native-built the 0.4.0 package on Nightly `c666da0` (`native-c666da0-bd1c3f4da59f`,
+  `route: prebuilt`, `left_out: []`, 19 mixins patching 17 functions, 130 s), confirming
+  mixin packages no longer require 0.2.110.
 - **In-game checks (singleplayer integrated server; default config first).**
   - *Default regression*: at an enchanting table with two bookshelves (one blocked by a
     stone slab, one open) and a facing chiseled bookshelf holding 6 books,

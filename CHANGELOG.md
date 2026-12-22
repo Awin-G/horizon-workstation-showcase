@@ -78,6 +78,11 @@ and notes are unchanged and are not re-issued.
 ### Changed
 
 - Version **0.4.0** in `Cargo.toml`, `Cargo.lock` and `horizon-mod.toml`.
+- Launcher note updated: upstream
+  [horizon#25626](https://github.com/horizon-rust/horizon/issues/25626) is closed and
+  official launcher 0.2.112 native-builds this 19-mixin package (`left_out: []`,
+  `native-c666da0-bd1c3f4da59f`, 19 mixins patching 17 functions); 0.2.110 still works.
+  Historical 0.1.0–0.3.0 notes below keep their original wording.
 - README wording narrowed from "the Easy Magic part has no configurable settings" to
   "the five fee/button/bookshelf keys are configurable with upstream defaults; hint,
   third slot and client rendering modes are not implemented".
