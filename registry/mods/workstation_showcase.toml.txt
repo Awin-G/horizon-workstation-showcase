@@ -41,7 +41,7 @@ version = "0.4.1"
 published = "2026-12-28"
 game = "26.4.1"
 file = "workstation_showcase-0.4.1.hmod"
-sha256 = "<SHA>"
+sha256 = "ecd8503e423c7b63731e5aba8c252388c49229982952fb0346b8db0b6228bdfe"
 changelog = """Independent QA on 26.4.1 (candidate version string 0.5.0, src identical to 0.4.1): PASS, no P0/P1, no crash/mod errors, no obvious rendering errors — three-station keep/restore/display/drop and relaunch persistence, free rename refund and §-name preservation, iron-block repair, Easy Magic re-roll and config hot reload (reroll toggle/costs, lenient/chiseled shelves, anvil_rules_enabled), /reload, default config regeneration and old 0.3.0 config. Not re-run: prior-work penalty sequence, too_expensive_limit, wear/risk-free rename, material/item combine, data-pack tag + /reload facts bridge (#25930), world-level serverconfig, LAN/dedicated, old dim migration, toocheap/bebpm coexistence (0.4.0 evidence applies)."""
 
 [[versions]]

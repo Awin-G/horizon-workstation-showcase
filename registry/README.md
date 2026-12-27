@@ -20,7 +20,7 @@ Registry entry `mods/workstation_showcase.toml` on `main` is the base; this kit 
 the Requirements paragraph for Horizon 26.4.1.
 
 - Release asset: <https://github.com/Awin-G/horizon-workstation-showcase/releases/download/v0.4.1/workstation_showcase-0.4.1.hmod>
-  (placeholder — the size and SHA-256 are filled in after the tag builds; see `pr-body.md`).
+  (128830 bytes, SHA-256 `ecd8503e423c7b63731e5aba8c252388c49229982952fb0346b8db0b6228bdfe`, attached to tag `v0.4.1`; CI #11 and Release #6 succeeded).
 - 0.4.1 targets **Minecraft 26.4.1 / Horizon Nightly 2026-12-27 `050b304`** with Horizon
   Mixins `4b21053b491513f3991272cca1898e39889de06c`; `src/` is identical to 0.4.0.
 - The current releases list no longer pins `horizon@c666da0` as a build source, so
