@@ -4,6 +4,76 @@ All notable changes to **Workstation Showcase** (`workstation_showcase`) are rec
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow the mod's own `0.x` numbering.
 
+## 0.4.1 — 2026-12-28
+
+Compatibility release for **Minecraft 26.4.1**: re-cut to Horizon Nightly
+2026-12-27 `050b304` (`050b30414bdb49c022cc73e0bcdee6af25f6ea6a`) with Horizon
+Mixins `4b21053b491513f3991272cca1898e39889de06c` and `game = "26.4.1"`. There are
+**no source or behaviour changes**: `src/` is identical to 0.4.0. 0.4.0, 0.3.0 and
+0.2.0 remain published for Horizon 26.3 Nightly `c666da0`.
+
+### Why
+
+- Horizon's current Nightly (2026-12-27 `050b304`) targets **Minecraft 26.4.1**, a
+  different game version from 0.4.0's 26.3; the launcher leaves a 26.3 package out of a
+  26.4.1 native build ("Made for the Dec 27 update only … different Minecraft
+  version").
+- The current releases list no longer pins `horizon@c666da0` as a **build source**;
+  launcher 0.2.139's `native-build` refuses 0.4.0 with "horizon@c666da0… is a source
+  Horizon's releases list doesn't pin…". (0.4.0 was native-buildable on launcher
+  0.2.112 while that source pin was live.)
+
+### Changed
+
+- `horizon-mod.toml`: `version = "0.4.1"`, `[native] game = "26.4.1"`,
+  `horizon = "050b30414bdb49c022cc73e0bcdee6af25f6ea6a"`; `mixins` stays
+  `4b21053b491513f3991272cca1898e39889de06c`. `Cargo.toml` version and `Cargo.lock`
+  moved with it.
+- README/CHANGELOG/registry: current version, pins and verification updated; the
+  0.4.0 and earlier sections stay as history.
+
+### Verification (0.4.1)
+
+- **Package and checker.** `cargo horizon-mod build` with the 050b304 SDK writes
+  `target/horizon-mod/workstation_showcase.hmod` as version `0.4.1` (with the known
+  direct-builder message for `[[native.mixin]]` packages after writing the package);
+  `cargo horizon-mod check` reports
+  `native-1/050b30414bdb49c022cc73e0bcdee6af25f6ea6a/4b21053b491513f3991272cca1898e39889de06c`,
+  for 26.4.1, exact-build-only; 19 mixins, 3 modules. Unit tests: 24 passed;
+  `cargo fmt -- --check` and `cargo clippy --all-targets -- -D warnings` clean.
+- **Launcher 0.2.139, Nightly 2026-12-27 `050b304` (fresh isolated environment,
+  2026-12-28).** Installing the 0.4.1 package and running `native-build
+  --trust-native-code` on the 26.4.1 instance produced `route: prebuilt`,
+  `left_out: []`, 19 mixins patching 17 functions, 3 modules, and a `native-050b304-…`
+  build (25 s, tools/source already cached; first build ~80 s).
+- **In-game regression QA on 26.4.1** (independent, isolated world; see below):
+  Independent in-game regression QA on the same `src/` (candidate version string
+`0.5.0`; only version strings differ from the 0.4.1 release), isolated world
+`r14wsqa`, official launcher 0.2.139 / Nightly `050b304`: **PASS, no P0/P1, no
+crash/panic/mod errors, no obvious rendering errors**. PASS items: three-station
+keep/restore/display/drop (workbench result + item conservation, anvil two inputs
+and enchantment components, enchanting item+lapis+seed/offer consistency, break
+drops, persistence across relaunch); free rename `&aQA` → `钻石剑§aQA` with 1-level
+refund; `§` name preservation and halved enchanted-book cost 2→1; iron-block
+right-click repair damaged→chipped→anvil (1 iron block per stage); Easy Magic
+re-roll (1 lapis + 5 XP, seed/costs change), `lenient_bookshelves` 4→3, chiseled
+`FACING/ALL/NONE` 4/5/2, `reroll_enchantments=false` hidden + click ignored,
+catalyst/XP 2/10 and 0/0 hot reload; `anvil_rules_enabled` hot reload; `/reload`;
+default config regeneration byte-identical; old 0.3.0 config with unknown keys.
+Not re-run: prior-work penalty sequence, `too_expensive_limit`, anvil wear /
+risk-free rename, material/item combine, data-pack tag + `/reload` facts bridge
+(#25930), world-level `serverconfig/`, LAN/dedicated, old `dim` migration,
+`toocheap`/`bebpm` coexistence (0.4.0 evidence applies; `src/` unchanged).
+- **Release asset.** `workstation_showcase-0.4.1.hmod`, built by the release workflow
+  from tag `v0.4.1`; its size and SHA-256 are recorded on the release page and in the
+  registry entry (the README inside the package cannot quote its own hash). The asset
+  was compared byte-for-byte with the local build of that tag; CI (checks) and Release
+  (asset) succeeded.
+- **Not re-run in 0.4.1:** LAN/dedicated-server paths and other 0.4.0 items marked
+  untested; the 0.4.0 LAN results remain in that section. Because `src/` is unchanged,
+  the 0.4.0 behaviour evidence still applies to 0.4.1, and the 26.4.1 QA re-checked
+  the singleplayer features listed in the README.
+
 ## 0.4.0 — 2026-12-22
 
 Easy Magic configuration: the re-roll toggle and its lapis/XP price plus the two

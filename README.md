@@ -10,8 +10,8 @@ blocks or items are added — the three stations are the vanilla `minecraft:*` b
 | | |
 |---|---|
 | Mod id | `workstation_showcase` |
-| Version | `0.4.0` |
-| Horizon | 26.3, native API 0.2; pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29` and Mixins `4b21053b491513f3991272cca1898e39889de06c` |
+| Version | `0.4.1` |
+| Horizon | 26.4.1, native API 0.2; pinned to `050b30414bdb49c022cc73e0bcdee6af25f6ea6a` (Nightly 2026-12-27) and Mixins `4b21053b491513f3991272cca1898e39889de06c` |
 | Side | both (client hooks and rendering; server-side rules) |
 | Licence | MPL-2.0 |
 | Source | <https://github.com/Awin-G/horizon-workstation-showcase> |
@@ -32,7 +32,7 @@ blocks or items are added — the three stations are the vanilla `minecraft:*` b
 > `log_anvil_operations` 日志开关；0.4.0 把 Easy Magic 的 5 个上游配置键（`reroll_enchantments`、
 > `reroll_catalyst_cost`、`reroll_experience_points_cost`、`lenient_bookshelves`、
 > `chiseled_bookshelf_enchanting_power`）加入现有 `workstation_showcase-server.toml`，默认值
-> 与 0.3.0/Fuzs 默认一致，行为零变化；详见 `CHANGELOG.md`。
+> 与 0.3.0/Fuzs 默认一致，行为零变化；0.4.1 是面向 Minecraft/Horizon 26.4.1 的兼容性版本：按 Nightly 2026-12-27 `050b304` 重新对齐 pin（Horizon `050b304` + Mixins `4b21053b`），源码与 0.4.0 相同、行为不变；0.4.0 及更早版本面向 26.3 Nightly `c666da0`；详见 `CHANGELOG.md`。
 
 ## What it does
 
@@ -219,27 +219,30 @@ does; that is the engine's behaviour, not a mod defect.
    of their pinned Horizon build and run with the same access to your computer as the
    game.
 
-**Launcher version note (updated 2026-12-22).** This mod contains 19 mixins and 3
-modules. The official Horizon launcher **0.2.110** installs it from GitHub, native-builds
-it and runs it (verified; see [Verification](#verification-030)). The mixin pin gap
-([horizon-rust/horizon#25626](https://github.com/horizon-rust/horizon/issues/25626)) is
-now closed: the live releases list pins `4b21053b491513f3991272cca1898e39889de06c`, and
-launcher **0.2.112** was verified to native-build this package (`route: prebuilt`,
-`left_out: []`, 19 mixins patching 17 functions, `native-c666da0-bd1c3f4da59f`) on
-Horizon 26.3 Nightly `c666da0`. Mods without mixins — for example Silly Moves — build on
-0.2.111 and later as well.
+**Launcher / Horizon version note (updated 2026-12-28).** This mod contains 19 mixins
+and 3 modules. 0.4.1 targets Horizon Nightly 2026-12-27 `050b304` (Minecraft 26.4.1,
+native API 0.2) with Mixins `4b21053b491513f3991272cca1898e39889de06c`. The official
+launcher **0.2.139** installs it from GitHub, native-builds it against this Nightly and
+runs it (verified in an isolated environment: `route: prebuilt`, `left_out: []`,
+19 mixins patching 17 functions; see [Verification](#verification-041)). Mods with
+mixins are rebuilt on every Horizon build.
 
-The release is built for Horizon 26.3 Nightly `c666da0`
-(`c666da0ce8ba97d5542e9d321d40f9df10455e29`) with Mixins
+0.4.0 and earlier stay available for Horizon 26.3 Nightly `c666da0` (launcher
+0.2.110/0.2.112; #25626 was fixed in 0.2.112). The current releases list no longer pins
+`horizon@c666da0` as a build **source**, so launcher 0.2.139 cannot native-build 0.4.0 —
+use 0.4.1 on current launchers and Nightlies.
+
+The release is built for Horizon 26.4.1 Nightly `050b304`
+(`050b30414bdb49c022cc73e0bcdee6af25f6ea6a`) with Mixins
 `4b21053b491513f3991272cca1898e39889de06c`; native mods are rebuilt when the Horizon
 build changes.
 
 ### Registry
 
-Once the registry submission (`horizon-rust/horizon-mods`) is merged, the mod is available
-from the launcher's mod browser and [playhorizon.dev/mods](https://playhorizon.dev/mods)
-as `workstation_showcase`. The submission kit lives in this repository's `registry/`
-directory.
+The mod is published in the Horizon registry (`horizon-rust/horizon-mods`) as
+`workstation_showcase` (0.2.0–0.4.0 for 26.3; 0.4.1 for 26.4.1) and is available from the
+launcher's mod browser and [playhorizon.dev/mods](https://playhorizon.dev/mods). This
+repository's `registry/` directory holds the submission kit for the current update.
 
 ### Notes
 
@@ -312,11 +315,11 @@ required and are ignored if present) and are independent of `anvil_rules_enabled
   which poses the player model) are not expected to conflict.
 - **Resource packs, shaders and content mods:** not affected: the mod adds no blocks,
   items, models, textures or language files.
-- **Requirement:** Horizon 26.3 Nightly `c666da0` and the pinned Mixins revision.
+- **Requirement:** 0.4.1 needs Horizon 26.4.1 Nightly `050b304` and Mixins `4b21053b491513f3991272cca1898e39889de06c`; 0.4.0 and earlier need Horizon 26.3 Nightly `c666da0`. Exact-build-only either way.
 
 ## Differences from the originals and credits
 
-This is an **independent implementation** for Horizon 26.3 of a merged "items stay on the
+This is an **independent implementation** for Horizon (0.4.1: 26.4.1; 0.4.0 and earlier: 26.3) of a merged "items stay on the
 workstation" experience, written for the vanilla blocks. It is not a port of any one
 package, and no upstream source files were copied verbatim from the Fuzs mods.
 
@@ -487,6 +490,60 @@ this mod is an add-on for it.
 - **Enchanting level deduction is vanilla** (`button + 1` levels and lapis), not a
   defect of this mod. See `CHANGELOG.md` / the research note for the comparison with
   vanilla 26.3.
+
+## Verification (0.4.1)
+
+- **Why the re-cut.** Horizon's current Nightly (2026-12-27 `050b304`) targets
+  **Minecraft 26.4.1**, and the current releases list no longer pins
+  `horizon@c666da0` as a **build source**. On launcher 0.2.139, `native-build` of
+  0.4.0 on a 26.3 instance fails with "horizon@c666da0… is a source Horizon's releases
+  list doesn't pin…", and on the 26.4.1 Nightly the launcher leaves 0.4.0 out ("Made for
+  the Dec 27 update only … different Minecraft version"). 0.4.1 only changes the
+  `[native]` pin (`game = "26.4.1"`, `horizon = "050b304…"`; Mixins stays
+  `4b21053b…`); `src/` is byte-identical to 0.4.0, so the 0.4.0 behaviour evidence
+  below still applies.
+- **Package and checker.** `cargo horizon-mod build` with the 050b304 SDK writes
+  `target/horizon-mod/workstation_showcase.hmod` as version `0.4.1` (known
+  direct-builder message for `[[native.mixin]]` packages after writing the package);
+  `cargo horizon-mod check` reports
+  `native-1/050b30414bdb49c022cc73e0bcdee6af25f6ea6a/4b21053b491513f3991272cca1898e39889de06c`,
+  for 26.4.1, exact-build-only; 19 mixins, 3 modules. `cargo test`: 24 passed;
+  `cargo fmt -- --check` and `cargo clippy --all-targets -- -D warnings` clean.
+- **Official launcher 0.2.139, Nightly 2026-12-27 `050b304` (fresh isolated env,
+  `r13-ws-env`, 2026-12-28).** Installing the candidate package and running
+  `native-build --trust-native-code` on the 26.4.1 instance produced `route: prebuilt`,
+  `left_out: []`, 19 mixins patching 17 functions and 3 modules (25 s with
+  tools/source cached; the first build took 80 s). Launching world `r14wsqa` and
+  driving it through `horizon-ctl` showed the expected 26.4.1 world/state and
+  generated the config at `config/workstation_showcase-server.toml` (3,877 B,
+  defaults) with no errors beyond the unrelated narrator library line.
+- **In-game regression QA on 26.4.1 (independent run, isolated world `r14wsqa`).**
+  Independent regression QA on the same code (candidate version string `0.5.0`;
+`src/` identical to 0.4.1, only version strings differ), isolated world `r14wsqa`:
+**PASS, no P0/P1, no crash/panic/mod errors, no obvious rendering errors.** Verified:
+three-station keep/restore/display/drop (workbench result and item conservation,
+anvil two inputs with enchantment components, enchanting item+lapis+seed/offer
+consistency, break drops, persistence across relaunch); free rename `&aQA` →
+`钻石剑§aQA` with the exact 1-level refund; `§` name preserved with halved
+enchanted-book cost 2→1; iron-block right-click repair damaged→chipped→anvil
+(one block per stage); Easy Magic re-roll (1 lapis + 5 XP, seed/costs change),
+`lenient_bookshelves` 4→3, chiseled `FACING/ALL/NONE` 4/5/2,
+`reroll_enchantments=false` hides the button and ignores clicks, catalyst/XP
+2/10 and 0/0 hot reload; `anvil_rules_enabled` hot reload; `/reload`; default
+config regeneration byte-identical after deletion, and old 0.3.0 config with
+unknown keys. Not re-run in 0.4.1: prior-work penalty sequence,
+`too_expensive_limit`, anvil wear/risk-free rename, material/item combine,
+data-pack tag + `/reload` server-facts bridge (#25930), world-level
+`serverconfig/`, LAN/dedicated, old `dim` migration, `toocheap`/`bebpm`
+coexistence (0.4.0 evidence applies; `src/` unchanged).
+- **Release asset.** `workstation_showcase-0.4.1.hmod`, built by the release workflow
+  from tag `v0.4.1`; its size and SHA-256 are recorded on the release page and in the
+  registry entry when published (this README is inside the package, so the hash cannot
+  be written into it). The asset was downloaded and compared byte-for-byte with the
+  local build of that tag; CI (checks) and Release (asset) succeeded.
+- **Not re-run in 0.4.1:** LAN guests/dedicated servers and the other items 0.4.0
+  marked untested; because `src/` is unchanged, the 0.4.0 and earlier results remain
+  the evidence for those paths.
 
 ## Verification (0.4.0)
 
@@ -748,7 +805,7 @@ native-build is what builds the mixin hooks against the game.
 
 ```sh
 cargo install --locked --git https://github.com/horizon-rust/horizon \
-  --rev c666da0ce8ba97d5542e9d321d40f9df10455e29 cargo-horizon-mod
+  --rev 050b30414bdb49c022cc73e0bcdee6af25f6ea6a cargo-horizon-mod
 
 cargo horizon-mod build
 # known, expected message for a mixin package while still writing the .hmod:
@@ -758,7 +815,7 @@ cargo horizon-mod check target/horizon-mod/workstation_showcase.hmod
 ```
 
 Then install the `.hmod` from GitHub or the launcher's native build. `horizon-mod.toml`
-pins `game = "26.3"`, `horizon = "c666da0..."` and `mixins = "4b21053b491513f3991272cca1898e39889de06c..."`; the package is
+pins `game = "26.4.1"`, `horizon = "050b304..."` and `mixins = "4b21053b491513f3991272cca1898e39889de06c..."`; the package is
 exact-build-only because of the mixins. `Cargo.toml` depends on `horizon-mod-api` under
 `.horizon/sdk/` (fetched by `cargo-horizon-mod`, gitignored).
 
